@@ -32,6 +32,12 @@ const iconPaths: Record<string, string> = {
 };
 
 const rings = [0.25, 0.36, 0.49, 0.65, 0.82, 0.92, 1, 1.1];
+const skyFlashes = [
+  { x: 50, y: 24, phase: -0.4 },
+  { x: 75, y: 38, phase: -2.1 },
+  { x: 23, y: 61, phase: -3.8 },
+  { x: 65, y: 64, phase: -5.5 },
+];
 
 function fraction(seed: number) {
   const value = Math.sin(seed * 127.1) * 43758.5453;
@@ -44,6 +50,43 @@ const stars = Array.from({ length: 235 }, (_, index) => ({
   radius: 0.45 + fraction(index * 3 + 3) * 1.25,
   opacity: 0.2 + fraction(index + 731) * 0.65,
 }));
+
+const raysPerSide = 13;
+const iconRays = Array.from({ length: 2 * raysPerSide }, (_, index) => {
+  const side = index < raysPerSide ? -1 : 1;
+  const angle = ((index % raysPerSide) - (raysPerSide - 1) / 2) * 0.105;
+  const distance = 68 + fraction(index + 42) * 29;
+  const x = side * Math.cos(angle);
+  const y = Math.sin(angle);
+  return {
+    startX: x * 55,
+    startY: y * 55,
+    endX: x * distance,
+    endY: y * distance,
+    radius: 0.85 + fraction(index + 92) * 1.65,
+  };
+});
+
+function IconParticles({ index }: { index: number }) {
+  return (
+    <svg className={styles.particles} viewBox="-104 -63 208 126" aria-hidden="true">
+      {iconRays.map((ray, rayIndex) => {
+        const pulses = rayIndex % raysPerSide % 4 === 2;
+        const phase = `-${fraction(index * 23 + rayIndex) * 3.6}s`;
+        return (
+          <g key={rayIndex} style={pulses ? { "--phase": phase } as CSSProperties : undefined}>
+            <line x1={ray.startX} y1={ray.startY} x2={ray.endX} y2={ray.endY} />
+            <circle className={pulses ? styles.particleSpark : undefined}
+              cx={ray.endX} cy={ray.endY} r={ray.radius} />
+            {pulses && (
+              <circle className={styles.particlePulse} cx={ray.endX} cy={ray.endY} r="5.5" />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: OrbitalMenuProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -98,6 +141,12 @@ export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: Orbita
               ))}
             </g>
           </svg>
+          <div className={styles.skyFlashes} aria-hidden="true">
+            {skyFlashes.map(({ x, y, phase }) => (
+              <i key={x} className={styles.skyFlash}
+                style={{ left: `${x}%`, top: `${y}%`, "--phase": `${phase}s` } as CSSProperties} />
+            ))}
+          </div>
           <button ref={closeRef} className={styles.close} type="button" onClick={onClose} aria-label="Fechar menu">
             <span aria-hidden="true">×</span>
           </button>
@@ -117,7 +166,8 @@ export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: Orbita
                   } as CSSProperties}
                   onClick={() => onSelect(item)}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55"
+                  <IconParticles index={index} />
+                  <svg className={styles.itemIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55"
                     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d={iconPaths[item.id] ?? "M4 4h16v16H4zM8 12h8m-4-4v8"} />
                   </svg>
