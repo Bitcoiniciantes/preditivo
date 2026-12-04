@@ -40,8 +40,8 @@ const skyFlashes = [
 ];
 
 function fraction(seed: number) {
-  const value = Math.sin(seed * 127.1) * 43758.5453;
-  return value - Math.floor(value);
+  const value = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
+  return ((value ^ (value >>> 16)) >>> 0) / 2 ** 32;
 }
 
 const stars = Array.from({ length: 235 }, (_, index) => ({
@@ -59,10 +59,10 @@ const iconRays = Array.from({ length: 2 * raysPerSide }, (_, index) => {
   const x = side * Math.cos(angle);
   const y = Math.sin(angle);
   return {
-    startX: x * 55,
-    startY: y * 55,
-    endX: x * distance,
-    endY: y * distance,
+    startX: (x * 55).toFixed(3),
+    startY: (y * 55).toFixed(3),
+    endX: (x * distance).toFixed(3),
+    endY: (y * distance).toFixed(3),
     radius: 0.85 + fraction(index + 92) * 1.65,
   };
 });
@@ -89,38 +89,57 @@ function IconParticles({ index }: { index: number }) {
 }
 
 export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: OrbitalMenuProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const coreRef = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!open || !dialog) return;
 
-    const previousOverflow = document.body.style.overflow;
     const opener = document.activeElement;
-    dialog.showModal();
-    closeRef.current?.focus({ preventScroll: true });
-    document.body.style.overflow = "hidden";
+    coreRef.current?.focus({ preventScroll: true });
 
     return () => {
-      dialog.close();
-      document.body.style.overflow = previousOverflow;
-      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+      const focused = document.activeElement;
+      if ((focused === document.body || dialog.contains(focused)) && opener instanceof HTMLElement) {
+        opener.focus({ preventScroll: true });
+      }
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (!(event.target instanceof Element)) return;
+      if (dialogRef.current?.contains(event.target) || event.target.closest('[aria-controls="orbital-menu"]')) return;
+      onClose();
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
   return (
-    <dialog
+    <div
+      id="orbital-menu"
       ref={dialogRef}
       className={styles.root}
+      role="dialog"
       aria-label="Menu do Preditivo 2.0"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      data-open={open}
+      inert={!open}
     >
-      {open && (
         <div className={styles.scene}>
+          <div className={styles.disc} aria-hidden="true" />
           <svg className={styles.sky} viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
             {stars.map((star, index) => (
               <circle key={index} cx={star.x} cy={star.y} r={star.radius}
@@ -147,10 +166,16 @@ export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: Orbita
                 style={{ left: `${x}%`, top: `${y}%`, "--phase": `${phase}s` } as CSSProperties} />
             ))}
           </div>
-          <button ref={closeRef} className={styles.close} type="button" onClick={onClose} aria-label="Fechar menu">
-            <span aria-hidden="true">×</span>
-          </button>
-          <div className={styles.core} aria-hidden="true"><span>₿</span></div>
+          <a
+            ref={coreRef}
+            className={styles.core}
+            href="https://estudebitcoin.pages.dev/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Estude Bitcoin (abre em nova aba)"
+          >
+            <span aria-hidden="true">₿</span>
+          </a>
           <div className={styles.items}>
             {items.map((item, index) => {
               const angle = -Math.PI * 0.68 + index * 2 * Math.PI / items.length;
@@ -161,8 +186,8 @@ export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: Orbita
                   type="button"
                   aria-current={activeId === item.id ? "location" : undefined}
                   style={{
-                    "--x": `${50 + Math.cos(angle) * 39}%`,
-                    "--y": `${50 + Math.sin(angle) * 35.7 - Math.cos(angle) * 9}%`,
+                    "--x": `${(50 + Math.cos(angle) * 39).toFixed(3)}%`,
+                    "--y": `${(50 + Math.sin(angle) * 35.7 - Math.cos(angle) * 9).toFixed(3)}%`,
                   } as CSSProperties}
                   onClick={() => onSelect(item)}
                 >
@@ -177,7 +202,6 @@ export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: Orbita
             })}
           </div>
         </div>
-      )}
-    </dialog>
+    </div>
   );
 }
