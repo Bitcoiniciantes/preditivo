@@ -120,5 +120,5 @@ function ProjectionPanel({ config }: { config: PanelConfig }) {
   </article>;
 }
 export default function ReverseRsiCard() {
-  return <section className="reverseRsiCard" aria-label="RSI Projetado Reverse RSI"><header><span aria-hidden="true">▂▅▇</span><h2>RSI PROJETADO (REVERSE RSI)</h2></header><div className="reverseRsiPanels">{PANELS.map((config) => <ProjectionPanel key={config.category} config={config} />)}</div></section>;
+  return <section id="rsi-projetado" className="reverseRsiCard" aria-label="RSI Projetado Reverse RSI"><header><span aria-hidden="true">▂▅▇</span><h2>RSI PROJETADO (REVERSE RSI)</h2></header><div className="reverseRsiPanels">{PANELS.map((config) => <ProjectionPanel key={config.category} config={config} />)}</div></section>;
 }

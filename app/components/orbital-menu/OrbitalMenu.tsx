@@ -1,0 +1,133 @@
+"use client";
+
+import { useEffect, useRef, type CSSProperties } from "react";
+import styles from "./OrbitalMenu.module.css";
+
+export type OrbitalMenuItem = {
+  id: string;
+  label: string;
+};
+
+type OrbitalMenuProps = {
+  open: boolean;
+  items: readonly OrbitalMenuItem[];
+  activeId?: string;
+  onClose: () => void;
+  onSelect: (item: OrbitalMenuItem) => void;
+};
+
+const iconPaths: Record<string, string> = {
+  grafico: "M5 3v18m7-20v19m7-15v16M3 8h4v7H3zm7-3h4v8h-4zm7 6h4v7h-4z",
+  termometro: "M10 13V5a2 2 0 0 1 4 0v8a5 5 0 1 1-4 0Zm2-4v8m5-11h3m-3 4h3",
+  radar: "M3 7h16m-4-4 4 4-4 4M21 17H5m4-4-4 4 4 4",
+  nexus: "m12 3 9 5v8l-9 5-9-5V8Zm0 0v18M3 8l18 8m0-8L3 16",
+  "radar-reversao": "M3 17l6-7 5 5 6-9m-5 0h5v5",
+  posicoes: "M4 7h16v13H4zm4 0V4h8v3M4 12h16m-10 0v3h4v-3",
+  "rsi-geral": "M3 5h18M3 19h18M3 14l4-5 5 7 4-8 5 4",
+  "rsi-projetado": "M3 4v17h18M6 16l4-5 4 2 6-7m-4 0h4v4",
+  "analista-digital": "M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z",
+  plano: "M6 3h9l4 4v14H6zm3 9h7m-7 4h7m-2-13v5h5",
+  regras: "M3 5h18M3 12h18M3 19h18M8 3v4m8 3v4m-5 3v4",
+  alertas: "M5 17h14l-2-3V9a5 5 0 1 0-10 0v5zm5 3a2 2 0 0 0 4 0",
+};
+
+const rings = [0.25, 0.36, 0.49, 0.65, 0.82, 0.92, 1, 1.1];
+
+function fraction(seed: number) {
+  const value = Math.sin(seed * 127.1) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+const stars = Array.from({ length: 235 }, (_, index) => ({
+  x: fraction(index * 3 + 1) * 1000,
+  y: fraction(index * 3 + 2) * 600,
+  radius: 0.45 + fraction(index * 3 + 3) * 1.25,
+  opacity: 0.2 + fraction(index + 731) * 0.65,
+}));
+
+export function OrbitalMenu({ open, items, activeId, onClose, onSelect }: OrbitalMenuProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+
+    const previousOverflow = document.body.style.overflow;
+    const opener = document.activeElement;
+    dialog.showModal();
+    closeRef.current?.focus({ preventScroll: true });
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={styles.root}
+      aria-label="Menu do Preditivo 2.0"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      {open && (
+        <div className={styles.scene}>
+          <svg className={styles.sky} viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
+            {stars.map((star, index) => (
+              <circle key={index} cx={star.x} cy={star.y} r={star.radius}
+                opacity={star.opacity} fill={index % 3 ? "#ffb049" : "#59b8ff"} />
+            ))}
+            <g transform="translate(500 300) rotate(-8) scale(390 214)">
+              {rings.map((radius, index) => (
+                <circle key={radius} r={radius} fill="none" stroke={index % 3 ? "#ffa72d" : "#ffd487"}
+                  opacity={0.23 + index * 0.055} strokeWidth={index === 6 ? 1.6 : 0.9}
+                  strokeDasharray={index === 7 ? "2 5" : undefined} vectorEffect="non-scaling-stroke" />
+              ))}
+              {[0.36, 0.49, 0.65, 0.82, 1, 1.1].map((radius, index) => (
+                <g key={radius} className={styles.orbitLight}
+                  style={{ "--period": `${21 + index * 5}s`, "--phase": `-${index * 11}s` } as CSSProperties}>
+                  <circle cx={radius} r=".014" fill="#ff9a24" opacity=".36" />
+                  <circle cx={radius} r=".006" fill="#fff0bd" />
+                </g>
+              ))}
+            </g>
+          </svg>
+          <button ref={closeRef} className={styles.close} type="button" onClick={onClose} aria-label="Fechar menu">
+            <span aria-hidden="true">×</span>
+          </button>
+          <div className={styles.core} aria-hidden="true"><span>₿</span></div>
+          <div className={styles.items}>
+            {items.map((item, index) => {
+              const angle = -Math.PI * 0.68 + index * 2 * Math.PI / items.length;
+              return (
+                <button
+                  key={item.id}
+                  className={styles.item}
+                  type="button"
+                  aria-current={activeId === item.id ? "location" : undefined}
+                  style={{
+                    "--x": `${50 + Math.cos(angle) * 39}%`,
+                    "--y": `${50 + Math.sin(angle) * 35.7 - Math.cos(angle) * 9}%`,
+                  } as CSSProperties}
+                  onClick={() => onSelect(item)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55"
+                    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d={iconPaths[item.id] ?? "M4 4h16v16H4zM8 12h8m-4-4v8"} />
+                  </svg>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}
