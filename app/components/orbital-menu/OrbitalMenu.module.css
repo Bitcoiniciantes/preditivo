@@ -1,32 +1,48 @@
 .root {
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
   color: #fff4e5;
-  background:
-    radial-gradient(ellipse at 47% 104%, #1273bf 0%, #0b294b 19%, transparent 48%),
-    radial-gradient(ellipse at 12% 19%, #0c3058, transparent 43%),
-    radial-gradient(ellipse at 55% 49%, #24160e, transparent 52%),
-    #030814;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 250ms ease, visibility 0s linear 250ms;
 }
 
-.root::backdrop { background: #030814; }
+.root[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
 
 .scene {
+  --disk-scale: .7;
   position: relative;
   width: min(100%, 1440px);
-  height: 100%;
-  min-height: 440px;
-  margin-inline: auto;
+  height: 100dvh;
   isolation: isolate;
+  scale: calc(var(--disk-scale) * .96);
+  transition: scale 250ms ease;
+}
+
+.root[data-open="true"] .scene { scale: var(--disk-scale); }
+
+.disc {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  clip-path: ellipse(50% 50%);
+  opacity: .8;
+  background:
+    radial-gradient(ellipse at 46% 88%, #16537d, transparent 64%),
+    radial-gradient(ellipse at 55% 49%, #352319, #091626 66%);
+  mask-image: radial-gradient(ellipse closest-side, #000 63%, transparent 100%);
+}
+
+.sky {
+  mask-image: radial-gradient(ellipse closest-side, #000 80%, transparent 100%);
 }
 
 .sky,
@@ -79,24 +95,6 @@
   91% { scale: 2.2; opacity: 0; }
 }
 
-.close {
-  position: absolute;
-  z-index: 3;
-  top: max(16px, env(safe-area-inset-top));
-  right: max(16px, env(safe-area-inset-right));
-  display: grid;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  place-items: center;
-  border: 1px solid #ffad56a0;
-  border-radius: 14px;
-  background: #110d16;
-  font-size: 29px;
-  line-height: 1;
-  cursor: pointer;
-}
-
 .core {
   position: absolute;
   top: 50%;
@@ -108,10 +106,14 @@
   transform: translate(-50%, -50%);
   border: 2px solid #fff2b2;
   border-radius: 50%;
+  text-decoration: none;
+  pointer-events: auto;
   background: radial-gradient(circle at 36% 26%, #ffc861, #ff9500 33%, #e96800 61%, #963400 79%, #ffb000);
   box-shadow: 0 0 10px #fff1aa, 0 0 35px #ff9d02, 0 0 100px #ff78079e,
     inset 0 0 14px #fff1a1, inset 0 0 0 8px #ffc56155;
 }
+
+.core:hover { border-color: #fffbe8; }
 
 .core span {
   color: #fffaf1;
@@ -140,7 +142,7 @@
   color: #fff7eb;
   background: radial-gradient(ellipse at 50% 66%, #0a1322 0%, #090f1b 55%, #52270e 100%);
   box-shadow: 0 0 18px #f9903b47, inset 0 -4px 9px #ff841b6b, inset 0 1px 2px #fff2af75;
-  font-size: clamp(11px, min(1.23vw, 2.05dvh), 16px);
+  font-size: calc(clamp(11px, min(1.23vw, 2.05dvh), 16px) * 1.1);
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
@@ -210,26 +212,36 @@
 .item:hover { scale: 1.06; }
 
 .item:focus-visible,
-.close:focus-visible { outline: 2px solid #fff2bb; outline-offset: 4px; }
+.core:focus-visible { outline: 2px solid #fff2bb; outline-offset: 4px; }
 
-@media (max-width: 700px), (max-height: 440px) {
+@media (max-width: 700px), (max-height: 520px) {
+  .root { inset-block-start: min(100px, 23dvh); }
+
   .scene {
+    --disk-scale: 1;
     display: grid;
     align-content: start;
+    width: min(92vw, 440px);
     height: auto;
-    min-height: 100%;
-    padding: 32px 16px max(28px, env(safe-area-inset-bottom));
+    max-height: calc(100dvh - min(100px, 23dvh) - 24px);
+    padding: 16px 10px 20px;
+    overflow: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    pointer-events: auto;
   }
 
   .sky, .skyFlashes { height: 240px; }
   .skyFlash { opacity: .65; }
-  .core { position: relative; inset: auto; margin: 20px auto 32px; transform: none; }
+  .core { position: relative; inset: auto; width: 90px; margin: 12px auto 20px; transform: none; }
+  .core span { font-size: 58px; }
   .items { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 6px; justify-items: center; }
-  .item { position: relative; inset: auto; width: min(100%, 100px); min-height: 72px; translate: none; }
+  .item { position: relative; inset: auto; width: min(100%, 84px); min-height: 64px; translate: none; }
   .particles { width: 152%; opacity: .65; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .root, .scene { transition: none; }
   .orbitLight { animation: none; }
   .particles .particlePulse { animation: none; opacity: 0; }
   .particleSpark, .skyFlash { animation: none; }

@@ -117,8 +117,9 @@ export function Termometro(){
     type="button"
     className="cardsNavButton"
     aria-haspopup="dialog"
+    aria-controls="orbital-menu"
     aria-expanded={cardsMenuOpen}
-    onClick={() => setCardsMenuOpen(true)}
+    onClick={() => setCardsMenuOpen(value => !value)}
     onKeyDown={(event) => {
       if (event.key === "ArrowDown") {
         event.preventDefault();
