@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { OrbitalMenu } from "./components/orbital-menu/OrbitalMenu";
+import { cardNavItems } from "./components/orbital-menu/cardNavItems";
 import PriceStructureChart from "./PriceStructureChart";
 import AiAnalysisCard from "./AiAnalysisCard";
 import NuplBar from "./NuplBar";
@@ -22,20 +23,6 @@ import { defaults, displayAsset, marketSymbols, rsiLabelByPeriod, staticAssets }
 import type { BiasItem, MarketData, MultiRsi, NuplReading, Signal } from "../lib/types";
 
 const periodOptions = ["15M", "1H", "4H", "1D", "1S", "1M"];
-
-const cardNavItems = [
-  { id: "grafico", label: "Gráfico" },
-  { id: "termometro", label: "Termômetro do Ativo" },
-  { id: "radar", label: "Radar Compra × Venda" },
-  { id: "nexus", label: "NEXUS" },
-  { id: "radar-reversao", label: "Radar de Reversão" },
-  { id: "posicoes", label: "Posições em Aberto" },
-  { id: "rsi-geral", label: "RSI Geral Pro" },
-  { id: "analista-digital", label: "Analista Digital" },
-  { id: "plano", label: "Plano Técnico" },
-  { id: "regras", label: "Raio-X da Nota" },
-  { id: "alertas", label: "Alertas" },
-] as const;
 
 const fallbackSignals:Signal[] = [
   {
@@ -77,9 +64,8 @@ export function Termometro(){
  useEffect(()=>{if(!market||market.asset!==ticker||usingCached)return;try{localStorage.setItem(`termometro-market-${ticker}-${period}`,JSON.stringify(market))}catch{}},[market,ticker,period,usingCached]);
  const retryMarket=()=>{setLoading(true);setMarketError('');setUsingCached(false);loadMarket(ticker,period).then(data=>{setMarket(data);setMarketError('')}).catch(error=>{const cached=readCachedMarket(ticker,period);setMarket(cached);setUsingCached(!!cached);setMarketError(marketErrorMessage(error,ticker))}).finally(()=>setLoading(false))};
  const [periodFeedback,setPeriodFeedback]=useState(""),[showPeriodHelp,setShowPeriodHelp]=useState(false);
- const [cardsMenuOpen,setCardsMenuOpen]=useState(false),[activeCard,setActiveCard]=useState("");
- const [cardsMenuPos,setCardsMenuPos]=useState<{top:number;left:number;width:number;maxHeight:number}|null>(null);
- const cardsMenuRef=useRef<HTMLDivElement|null>(null),cardsButtonRef=useRef<HTMLButtonElement|null>(null),cardsListRef=useRef<HTMLDivElement|null>(null);
+ const [cardsMenuOpen, setCardsMenuOpen] = useState(false);
+ const [activeCard, setActiveCard] = useState("");
  const highlightedCardRef=useRef<HTMLElement|null>(null);
  useEffect(()=>{const controller=new AbortController();loadMarket(ticker,period,controller.signal).then(data=>{if(controller.signal.aborted)return;setMarket(data);setMarketError('');setUsingCached(false);setPeriodFeedback(current=>current?("✓ Termômetro atualizado para "+period):"")}).catch(error=>{if(controller.signal.aborted)return;const cached=readCachedMarket(ticker,period);setMarket(cached);setUsingCached(!!cached);setMarketError(marketErrorMessage(error,ticker))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});return()=>controller.abort()},[ticker,period]);
  useEffect(()=>{const controller=new AbortController();let fetching=false;const refresh=async()=>{if(fetching)return;fetching=true;try{const data=await fetchMultiRsi(ticker,controller.signal);if(!controller.signal.aborted)setMultiRsi(data)}catch{if(!controller.signal.aborted)setMultiRsi(null)}finally{fetching=false;if(!controller.signal.aborted)setMultiRsiLoading(false)}};refresh();const timer=window.setInterval(refresh,30000);return()=>{controller.abort();window.clearInterval(timer)}},[ticker]);
@@ -124,15 +110,29 @@ export function Termometro(){
  const selectedRsiStatus=!selectedRsi?"AGUARDANDO":selectedRsi.value>=70?"VENDA: RSI ESTICADO":selectedRsi.value<=30?"COMPRA: RSI SOBREVENDIDO":selectedRsi.value>=55?"ALTA":selectedRsi.value<=45?"BAIXA":"NEUTRO";
  const liveQuoteAge=liveQuote?.asset===ticker?Math.max(0,Math.floor((clock-liveQuote.updatedAt)/1000)):null,cryptoLive=!staticAssets[ticker]&&liveStatus==="live"&&!!livePrice&&liveQuoteAge!==null&&liveQuoteAge<=5,sourceLabel=staticAssets[ticker]?'YAHOO FINANCE':cryptoLive?'BINANCE • AO VIVO':liveStatus==="reconnecting"?'BINANCE • RECONECTANDO':'BINANCE',freshnessBase=freshnessLabel(market?.updatedAt,clock),freshness=staticAssets[ticker]?freshnessBase.replace('ÚLTIMA CONSULTA','DADO ATUALIZADO'):liveQuoteAge!==null?`${cryptoLive?"COTAÇÃO AO VIVO • STREAM CONECTADO":"ÚLTIMA COTAÇÃO AO VIVO"}`:freshnessBase;
  const aiMarketData=`Fonte: ${sourceLabel}. Preço atual: ${fmt(currentPrice)}. Variação no candle ${period}: ${change>=0?"+":""}${change.toFixed(2)}%. Termômetro: ${label} (${score>0?"+":""}${score}/100), confiança ${confidence}%. RSI: ${selectedRsi?selectedRsi.value.toFixed(1):"indisponível"} (${selectedRsiStatus}). Suporte: ${fmt(support)}. Resistência: ${fmt(resistance)}. Volume: ${volumeRatio?`${volumeRatio.toFixed(2)}× média`:"indisponível"}.`;
-  const positionCardsMenu=()=>{const button=cardsButtonRef.current;if(!button)return;const margin=12,width=Math.min(300,window.innerWidth-margin*2),rect=button.getBoundingClientRect(),left=Math.max(margin,Math.min(rect.right-width,window.innerWidth-width-margin)),top=rect.bottom+10;setCardsMenuPos({top,left,width,maxHeight:Math.max(200,window.innerHeight-top-margin)})};
-  const openCardsMenu=()=>{positionCardsMenu();setCardsMenuOpen(true)};
   const goToCard=(id:string)=>{setCardsMenuOpen(false);setActiveCard(id);if(id==="regras")setSignalsExpanded(true);window.setTimeout(()=>{const target=document.getElementById(id);if(!target)return;target.scrollIntoView({behavior:"smooth",block:"start"});const element=target as HTMLElement;if(!element.hasAttribute("tabindex"))element.setAttribute("tabindex","-1");element.focus({preventScroll:true});highlightedCardRef.current?.classList.remove("cardNavHighlight");element.classList.add("cardNavHighlight");highlightedCardRef.current=element;window.setTimeout(()=>{element.classList.remove("cardNavHighlight");if(highlightedCardRef.current===element)highlightedCardRef.current=null},2400)},150)};
-  const focusCardMenuItem=(direction:1|-1)=>{const items=Array.from(cardsListRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')??[]);if(!items.length)return;const currentIndex=items.indexOf(document.activeElement as HTMLButtonElement),next=direction>0?(currentIndex+1)%items.length:currentIndex<=0?items.length-1:currentIndex-1;items[next].focus()};
-  const handleCardsMenuKeyDown=(event:React.KeyboardEvent<HTMLDivElement>)=>{if(event.key==="ArrowDown"){event.preventDefault();focusCardMenuItem(1)}else if(event.key==="ArrowUp"){event.preventDefault();focusCardMenuItem(-1)}else if(event.key==="Home"){event.preventDefault();cardsListRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()}else if(event.key==="End"){event.preventDefault();const items=cardsListRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');items?.item(items.length-1)?.focus()}};
-  useEffect(()=>{if(!cardsMenuOpen)return;const onPointerDown=(event:PointerEvent)=>{const target=event.target as Node;if(!cardsMenuRef.current?.contains(target)&&!cardsListRef.current?.contains(target))setCardsMenuOpen(false)};const onKeyDown=(event:KeyboardEvent)=>{if(event.key==="Escape"){setCardsMenuOpen(false);cardsButtonRef.current?.focus()}};const reposition=()=>positionCardsMenu();document.addEventListener("pointerdown",onPointerDown);document.addEventListener("keydown",onKeyDown);window.addEventListener("resize",reposition);window.addEventListener("scroll",reposition,true);return()=>{document.removeEventListener("pointerdown",onPointerDown);document.removeEventListener("keydown",onKeyDown);window.removeEventListener("resize",reposition);window.removeEventListener("scroll",reposition,true)}},[cardsMenuOpen]);
  return <MarketStreamProvider><main>
   <div className='marketFreshness'><span className='sourceStatus'><i/>{loading?'BUSCANDO MERCADO':marketError?'FONTE INDISPONÍVEL':sourceLabel}</span>{!loading&&market&&!cryptoLive&&<span className='freshness'>{freshness}</span>}<button type='button' onClick={retryMarket} disabled={loading} aria-label='Consultar dados novamente' title='Consultar dados novamente'>↻</button></div>
-  <header><a className="brand" href="#inicio" onClick={event=>{event.preventDefault();window.scrollTo({top:0,behavior:"smooth"});}} aria-label="Voltar ao início do Termômetro" title="Voltar ao início"><b>T°</b><span>TERMÔMETRO PREDITIVO<small>INVESTIDOR ARROJADO</small></span></a><nav aria-label="Menu principal"><div className="cardsNav" ref={cardsMenuRef}><button ref={cardsButtonRef} type="button" className={`cardsNavButton ${cardsMenuOpen?"open":""}`} aria-haspopup="menu" aria-expanded={cardsMenuOpen} aria-controls="cards-menu" onClick={()=>cardsMenuOpen?setCardsMenuOpen(false):openCardsMenu()} onKeyDown={event=>{if(event.key==="ArrowDown"){event.preventDefault();openCardsMenu();window.setTimeout(()=>cardsListRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus(),0)}}}>CARDS <span aria-hidden="true">▾</span></button>{cardsMenuOpen&&createPortal(<div id="cards-menu" ref={cardsListRef} className="cardsMenu" role="menu" aria-label="Ir para um card" style={cardsMenuPos?{top:cardsMenuPos.top,left:cardsMenuPos.left,width:cardsMenuPos.width,maxHeight:cardsMenuPos.maxHeight}:undefined} onKeyDown={handleCardsMenuKeyDown}><span className="cardsMenuTitle" aria-hidden="true">IR PARA O CARD</span>{cardNavItems.map((item,index)=><button key={item.id} type="button" role="menuitem" className={`cardsMenuItem ${activeCard===item.id?"active":""}`} aria-current={activeCard===item.id?"true":undefined} onClick={()=>goToCard(item.id)}><span className="cardsMenuIndex" aria-hidden="true">{String(index+1).padStart(2,"0")}</span>{item.label}<i aria-hidden="true">↘</i></button>)}</div>,document.body)}</div><a className="externalNav" href="https://estudebitcoin.pages.dev/" target="_blank" rel="noopener noreferrer">Estude Bitcoin <span aria-hidden="true">↗</span></a></nav></header>
+  <header><a className="brand" href="#inicio" onClick={event=>{event.preventDefault();window.scrollTo({top:0,behavior:"smooth"});}} aria-label="Voltar ao início do Termômetro" title="Voltar ao início"><b>T°</b><span>TERMÔMETRO PREDITIVO<small>INVESTIDOR ARROJADO</small></span></a><nav aria-label="Menu principal"><button
+    type="button"
+    className="cardsNavButton"
+    aria-haspopup="dialog"
+    aria-expanded={cardsMenuOpen}
+    onClick={() => setCardsMenuOpen(true)}
+    onKeyDown={(event) => {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setCardsMenuOpen(true);
+      }
+    }}
+  >MENU <span aria-hidden="true">▾</span></button><a className="externalNav" href="https://estudebitcoin.pages.dev/" target="_blank" rel="noopener noreferrer">Estude <span aria-hidden="true">↗</span></a></nav></header>
+  <OrbitalMenu
+    open={cardsMenuOpen}
+    items={cardNavItems}
+    activeId={activeCard}
+    onClose={() => setCardsMenuOpen(false)}
+    onSelect={(item) => goToCard(item.id)}
+  />
   <section className="analysisDesk workspace" id="painel">
   <div className="analysisColumn analysisLeft">
     <div className="workspaceMain">
