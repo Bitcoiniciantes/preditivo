@@ -1,10 +1,12 @@
 import { createSign } from "node:crypto";
 import { parsePersonalPriceAlertsMap, type PersonalPriceAlertItem } from "./personal-price-alert.ts";
 
-const DATABASE_URL =
-  process.env.FIREBASE_DATABASE_URL ??
+const DEFAULT_DATABASE_URL =
   "https://mural-bitcoiniciantes-default-rtdb.firebaseio.com";
-const SERVICE_ACCOUNT_JSON = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+const DATABASE_URL = (
+  process.env.FIREBASE_DATABASE_URL?.trim() || DEFAULT_DATABASE_URL
+).replace(/\/$/, "");
+const SERVICE_ACCOUNT_JSON = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() || "";
 
 type ServiceAccount = {
   client_email: string;
@@ -120,17 +122,36 @@ export async function saveFirebaseHistory(
 }
 
 export async function readPersonalPriceAlerts(): Promise<PersonalPriceAlertItem[]> {
-  const response = await fetch(
-    `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts.json`,
-    {
+  const url = `${DATABASE_URL}/termometro/personal_price_alerts.json`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
       method: "GET",
       signal: AbortSignal.timeout(12_000),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(`Firebase recusou leitura dos alertas pessoais (${response.status})`);
+    });
+  } catch (error) {
+    console.error(
+      `[Firebase] Erro de rede ao ler alertas pessoais (${url}):`,
+      error instanceof Error ? error.message : error,
+    );
+    throw error;
   }
-  const body = await response.json().catch(() => null);
+
+  if (response.status !== 200) {
+    const errorBody = await response.text().catch(() => "");
+    console.error(
+      `[Firebase] HTTP ${response.status} ao ler alertas pessoais (${url}): ${errorBody.slice(0, 300)}`,
+    );
+    throw new Error(`Firebase recusou leitura dos alertas pessoais (HTTP ${response.status})`);
+  }
+
+  const body = await response.json().catch((error) => {
+    console.error(
+      `[Firebase] JSON inválido ao ler alertas pessoais (${url}):`,
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  });
   return parsePersonalPriceAlertsMap(body);
 }
 
@@ -141,7 +162,7 @@ export async function markPersonalPriceAlertTriggered(
     triggeredPrice: number;
   },
 ): Promise<void> {
-  const baseUrl = `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts/${encodeURIComponent(id)}.json`;
+  const baseUrl = `${DATABASE_URL}/termometro/personal_price_alerts/${encodeURIComponent(id)}.json`;
   let targetUrl = baseUrl;
   if (SERVICE_ACCOUNT_JSON) {
     const serviceAccount = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
@@ -149,17 +170,31 @@ export async function markPersonalPriceAlertTriggered(
     targetUrl = `${baseUrl}?access_token=${encodeURIComponent(token)}`;
   }
 
-  const response = await fetch(targetUrl, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      active: false,
-      triggeredAt: payload.triggeredAt,
-      triggeredPrice: payload.triggeredPrice,
-    }),
-    signal: AbortSignal.timeout(12_000),
-  });
-  if (!response.ok) {
-    throw new Error(`Firebase recusou atualização do alerta pessoal ${id} (${response.status})`);
+  let response: Response;
+  try {
+    response = await fetch(targetUrl, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        active: false,
+        triggeredAt: payload.triggeredAt,
+        triggeredPrice: payload.triggeredPrice,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (error) {
+    console.error(
+      `[Firebase] Erro de rede ao desarmar alerta pessoal ${id} (${baseUrl}):`,
+      error instanceof Error ? error.message : error,
+    );
+    throw error;
+  }
+
+  if (response.status !== 200) {
+    const errorBody = await response.text().catch(() => "");
+    console.error(
+      `[Firebase] HTTP ${response.status} ao desarmar alerta pessoal ${id} (${baseUrl}): ${errorBody.slice(0, 300)}`,
+    );
+    throw new Error(`Firebase recusou atualização do alerta pessoal ${id} (HTTP ${response.status})`);
   }
 }

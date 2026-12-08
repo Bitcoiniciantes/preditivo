@@ -1048,17 +1048,15 @@ async function main() {
   }
 
   let personalAlertResult = { activeCount: 0, checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
-  if (!SETUP_TEST) {
-    try {
-      personalAlertResult = await checkPersonalPriceAlerts(state);
-      delivery.delivered += personalAlertResult.delivered;
-      delivery.disabled += personalAlertResult.disabled;
-      delivery.failed += personalAlertResult.failed;
-    } catch (error) {
-      console.warn(
-        `Alertas pessoais indisponíveis: ${error instanceof Error ? error.message : "falha desconhecida"}`,
-      );
-    }
+  try {
+    personalAlertResult = await checkPersonalPriceAlerts(state);
+    delivery.delivered += personalAlertResult.delivered;
+    delivery.disabled += personalAlertResult.disabled;
+    delivery.failed += personalAlertResult.failed;
+  } catch (error) {
+    console.error(
+      `Alertas pessoais indisponíveis: ${error instanceof Error ? error.message : "falha desconhecida"}`,
+    );
   }
 
   let historyResult = { configured: firebaseHistoryConfigured(), readings: 0, events: 0 };
