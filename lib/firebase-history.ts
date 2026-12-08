@@ -120,11 +120,8 @@ export async function saveFirebaseHistory(
 }
 
 export async function readPersonalPriceAlerts(): Promise<PersonalPriceAlertItem[]> {
-  if (!SERVICE_ACCOUNT_JSON) return [];
-  const serviceAccount = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
-  const token = await accessToken(serviceAccount);
   const response = await fetch(
-    `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts.json?access_token=${encodeURIComponent(token)}`,
+    `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts.json`,
     {
       method: "GET",
       signal: AbortSignal.timeout(12_000),
@@ -144,22 +141,24 @@ export async function markPersonalPriceAlertTriggered(
     triggeredPrice: number;
   },
 ): Promise<void> {
-  if (!SERVICE_ACCOUNT_JSON) return;
-  const serviceAccount = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
-  const token = await accessToken(serviceAccount);
-  const response = await fetch(
-    `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts/${encodeURIComponent(id)}.json?access_token=${encodeURIComponent(token)}`,
-    {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        active: false,
-        triggeredAt: payload.triggeredAt,
-        triggeredPrice: payload.triggeredPrice,
-      }),
-      signal: AbortSignal.timeout(12_000),
-    },
-  );
+  const baseUrl = `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts/${encodeURIComponent(id)}.json`;
+  let targetUrl = baseUrl;
+  if (SERVICE_ACCOUNT_JSON) {
+    const serviceAccount = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
+    const token = await accessToken(serviceAccount);
+    targetUrl = `${baseUrl}?access_token=${encodeURIComponent(token)}`;
+  }
+
+  const response = await fetch(targetUrl, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      active: false,
+      triggeredAt: payload.triggeredAt,
+      triggeredPrice: payload.triggeredPrice,
+    }),
+    signal: AbortSignal.timeout(12_000),
+  });
   if (!response.ok) {
     throw new Error(`Firebase recusou atualização do alerta pessoal ${id} (${response.status})`);
   }

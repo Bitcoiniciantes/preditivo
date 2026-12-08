@@ -745,9 +745,10 @@ function personalPriceAlertMessage(alert, currentPrice) {
 
 async function checkPersonalPriceAlerts(state) {
   const allAlerts = await readPersonalPriceAlerts();
+  const activeCount = allAlerts.filter((item) => item.active === true).length;
   const groups = groupActivePersonalAlertsByAsset(allAlerts);
   if (!groups.length) {
-    return { checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
+    return { activeCount, checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
   }
 
   const quoteCache = new Map();
@@ -798,7 +799,7 @@ async function checkPersonalPriceAlerts(state) {
     }
   }
 
-  return { checkedAssets: groups.length, triggered, delivered, disabled, failed };
+  return { activeCount, checkedAssets: groups.length, triggered, delivered, disabled, failed };
 }
 
 async function main() {
@@ -1046,7 +1047,7 @@ async function main() {
     }
   }
 
-  let personalAlertResult = { checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
+  let personalAlertResult = { activeCount: 0, checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
   if (!SETUP_TEST) {
     try {
       personalAlertResult = await checkPersonalPriceAlerts(state);
@@ -1074,7 +1075,7 @@ async function main() {
   await setOutput("subscribers", String(activeSubscribers(state).length));
   await setOutput("history", historyResult.configured ? "configured" : "not_configured");
   console.log(
-    `Monitoramento concluído: ${successful}/${assets.length} ativos • ${activeSubscribers(state).length} assinantes ativos • ${pendingMessages.length + directMessages.length} eventos • ${subscriberUpdates.commands} comandos • histórico ${historyResult.readings}/${historyResult.events}`,
+    `Monitoramento concluído: ${successful}/${assets.length} ativos • ${activeSubscribers(state).length} assinantes ativos • ${pendingMessages.length + directMessages.length} eventos • ${subscriberUpdates.commands} comandos • alertas pessoais: ${personalAlertResult.activeCount} ativos, ${personalAlertResult.triggered} disparados • histórico ${historyResult.readings}/${historyResult.events}`,
   );
   if (!historyResult.configured) console.warn("Histórico Firebase aguardando credencial privada.");
   if (delivery.failed) console.warn(`${delivery.failed} entregas temporariamente indisponíveis`);
