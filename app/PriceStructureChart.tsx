@@ -11,6 +11,7 @@ import {
   type ChartScaleMode,
 } from "../lib/chart-engine";
 import { displayAsset } from "../lib/config";
+import type { ChartMarket } from "../lib/market-search";
 import {
   createMarkersSyncController,
   type MarkersSyncController,
@@ -21,15 +22,19 @@ import { useGlobalAlerts } from "./GlobalAlertContext";
 
 type Props = {
   asset: string;
+  assetName?: string;
   ticker?: string;
+  market?: ChartMarket;
   assets?: string[];
   onSelectAsset?: (asset: string) => void;
+  onSearchAsset?: (query: string, market: ChartMarket) => boolean | void;
   periods?: readonly string[];
   onChangePeriod?: (period: string) => void;
   candles: Candle[];
   currentPrice: number;
   currency: string;
   loading: boolean;
+  errorMessage?: string;
   period: string;
   resistance: number;
   support: number;
@@ -57,15 +62,19 @@ function isEditableTarget(el: EventTarget | null): boolean {
 
 export default function PriceStructureChart({
   asset,
+  assetName,
   ticker,
+  market = "CRIPTO",
   assets = [],
   onSelectAsset,
+  onSearchAsset,
   periods = [],
   onChangePeriod,
   candles,
   currentPrice,
   currency,
   loading,
+  errorMessage = "",
   period,
   resistance,
   support,
@@ -82,6 +91,13 @@ export default function PriceStructureChart({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("ready");
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [searchMarket, setSearchMarket] = useState<ChartMarket>(market);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchFeedback, setSearchFeedback] = useState("");
+
+  useEffect(() => {
+    setSearchMarket(market);
+  }, [market]);
 
   const markerAsset = ticker || asset;
 
@@ -486,6 +502,29 @@ export default function PriceStructureChart({
     onSelectAsset(assets[nextIdx]);
   };
 
+  const handleFullscreenSearch = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!onSearchAsset) return;
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchFeedback("Digite o código do ativo");
+      return;
+    }
+    const ok = onSearchAsset(trimmed, searchMarket);
+    if (ok === false) {
+      setSearchFeedback("Código de ativo inválido");
+      return;
+    }
+    setSearchFeedback("");
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
+  const fsSearchPlaceholder =
+    searchMarket === "B3" ? "PETR4" : searchMarket === "STOCKS" ? "NVDA" : "BTC";
+  const fsStatusMessage = searchFeedback || errorMessage;
+  const watermarkLabel = assetName ? `${asset} · ${assetName}` : asset;
   const hasCandles = candles.length >= 2;
 
   return (
@@ -498,6 +537,11 @@ export default function PriceStructureChart({
       <div className="chartV2Toolbar">
         <div className="chartV2Identity">
           <strong>{asset}</strong>
+          {assetName && (
+            <em className="chartV2AssetName" title={assetName}>
+              {assetName}
+            </em>
+          )}
           <span>
             {period} · {currency}
           </span>
@@ -593,6 +637,52 @@ export default function PriceStructureChart({
 
       {isFullscreen && (
         <div className="chartV2FsBar" role="toolbar" aria-label="Controles em tela cheia">
+          {onSearchAsset && (
+            <form className="chartV2FsSearch" onSubmit={handleFullscreenSearch}>
+              <select
+                className="chartV2Select chartV2FsMarket"
+                aria-label="Mercado da busca"
+                value={searchMarket}
+                onChange={(e) => {
+                  setSearchMarket(e.target.value as ChartMarket);
+                  setSearchFeedback("");
+                }}
+              >
+                <option value="CRIPTO">CRIPTO</option>
+                <option value="STOCKS">STOCKS</option>
+                <option value="B3">B3</option>
+              </select>
+              <input
+                className="chartV2FsInput"
+                type="search"
+                aria-label="Buscar ativo na tela cheia"
+                placeholder={fsSearchPlaceholder}
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value.toUpperCase());
+                  if (searchFeedback) setSearchFeedback("");
+                }}
+                enterKeyHint="search"
+                autoCapitalize="characters"
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button type="submit" className="chartV2Btn chartV2FsSubmit">
+                Ir
+              </button>
+            </form>
+          )}
+
+          {onSearchAsset && (loading ? (
+            <span className="chartV2FsStatus loading" role="status" aria-live="polite">
+              Carregando…
+            </span>
+          ) : fsStatusMessage ? (
+            <span className="chartV2FsStatus error" role="alert">
+              {fsStatusMessage}
+            </span>
+          ) : null)}
+
           {assets.length > 0 && onSelectAsset && (
             <div className="chartV2FsAssets">
               <button
@@ -674,6 +764,11 @@ export default function PriceStructureChart({
       </div>
 
       <div className="chartV2CanvasWrap">
+        {isFullscreen && (
+          <div className="chartV2FsWatermark" aria-hidden="true">
+            {watermarkLabel}
+          </div>
+        )}
         <canvas
           tabIndex={0}
           aria-label={`Gráfico de candles de ${asset} no período ${period}`}

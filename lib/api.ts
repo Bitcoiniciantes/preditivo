@@ -228,9 +228,15 @@ export async function fetchLiveStockMarket(
   if (candles.length < 55) {
     throw new Error(`Histórico de ${displayAsset(asset)} insuficiente em ${period}`);
   }
+  const rawObj = body as { candles: Candle[]; shortName?: unknown; longName?: unknown; name?: unknown };
+  const rawName = [rawObj.shortName, rawObj.longName, rawObj.name].find(
+    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  );
+  const isB3 = asset === "^BVSP" || asset.endsWith(".SA");
   return {
     asset,
-    pair: `${asset}/USD`,
+    ...(rawName ? { assetName: rawName.trim() } : {}),
+    pair: `${asset}/${isB3 ? "BRL" : "USD"}`,
     source: "Yahoo Finance",
     updatedAt: Date.now(),
     period,
@@ -247,6 +253,9 @@ export async function fetchBitcoinNupl(signal?: AbortSignal): Promise<NuplReadin
   return latestNuplReading(body);
 }
 async function loadBinanceOrStockCandles(asset: string, config: { interval: string; period: string }, signal?: AbortSignal): Promise<Candle[]> {
+  if (asset === "^BVSP" || asset.endsWith(".SA")) {
+    return (await fetchLiveStockMarket(asset, config.period, signal)).candles;
+  }
   try {
     const body = await fetchJson(
       `https://data-api.binance.vision/api/v3/klines?symbol=${asset}USDT` +

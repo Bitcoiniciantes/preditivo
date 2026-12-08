@@ -10,11 +10,12 @@
 // Ativos estáticos (MSTR, PRATA, COBRE, URÂNIO) não têm ticker ao vivo e ficam
 // fora do feed — alertas para eles não disparam (documentado no audit).
 
+import { isBinanceStreamTicker } from "../lib/market-search";
 import { useLivePrices } from "../lib/useLivePrices";
 import { GlobalAlertProvider } from "./GlobalAlertContext";
 import { GlobalAlertRenderer } from "./GlobalAlertRenderer";
 
-const CRYPTO_SYMBOLS = ["BTC", "ETH", "LINK", "AVAX", "PAXG"];
+const CRYPTO_SYMBOLS = ["BTC", "ETH", "LINK", "AVAX", "PAXG"].filter(isBinanceStreamTicker);
 
 export function AlertEngine({ children }: { children: React.ReactNode }) {
   const { livePrices } = useLivePrices(CRYPTO_SYMBOLS, true);

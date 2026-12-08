@@ -11,6 +11,7 @@
 // da Binance e ficam de fora (o motor não dispara para eles).
 
 import { useEffect, useRef, useState } from "react";
+import { isBinanceStreamTicker } from "./market-search";
 
 export type LivePrices = Record<string, number>;
 
@@ -18,9 +19,8 @@ const STREAM_URL = "wss://data-stream.binance.vision/stream?streams=";
 
 export function livePriceStreamUrl(symbols: string[]): string {
   const streams = symbols
-    .map((s) => s.trim().toLowerCase())
-    .filter((s) => /^[a-z0-9]{2,20}$/.test(s))
-    .map((s) => `${s}usdt@ticker`);
+    .filter((s) => isBinanceStreamTicker(s))
+    .map((s) => `${s.trim().toLowerCase()}usdt@ticker`);
   return STREAM_URL + streams.join("/");
 }
 
@@ -39,10 +39,11 @@ export function useLivePrices(symbols: string[], enabled = true): {
   const heartbeatTimerRef = useRef<number | null>(null);
   const lastTickAtRef = useRef(0);
 
-  const symbolsKey = symbols.join(",");
+  const validSymbols = symbols.filter(isBinanceStreamTicker);
+  const symbolsKey = validSymbols.join(",");
 
   useEffect(() => {
-    if (!enabled || symbols.length === 0) {
+    if (!enabled || validSymbols.length === 0) {
       setStatus("off");
       return;
     }
@@ -50,7 +51,7 @@ export function useLivePrices(symbols: string[], enabled = true): {
     stoppedRef.current = false;
     retriesRef.current = 0;
 
-    const url = livePriceStreamUrl(symbols);
+    const url = livePriceStreamUrl(validSymbols);
     let socket: WebSocket | null = null;
 
     const clearTimers = () => {

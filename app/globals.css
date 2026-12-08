@@ -1103,3 +1103,182 @@ body.chartFullscreenLock {
     gap: 4px 8px;
   }
 }
+
+
+/* Nome do ativo no cabeçalho, busca multi-mercado em 1 linha e marca d'água na tela cheia */
+.chartV2AssetName {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+
+.chartV2FsWatermark {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 800 clamp(16px, 3vw, 28px)/1.1 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 1;
+}
+
+.realPriceChart.chartV2[data-chart-theme="light"] .chartV2FsWatermark {
+  color: rgba(15, 23, 42, 0.08);
+}
+
+.realPriceChart.chartV2 .chartV2FsSearch {
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: none;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-sizing: border-box;
+}
+
+.realPriceChart.chartV2[data-chart-theme="light"] .chartV2FsSearch {
+  background: #eef2f6;
+  border: 1px solid #d5dde7;
+}
+
+.realPriceChart.chartV2 .chartV2FsMarket {
+  flex: 0 0 auto;
+  width: auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+.realPriceChart.chartV2 .chartV2FsInput {
+  flex: 0 0 94px;
+  width: 94px;
+  min-width: 0;
+  max-width: 100px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--grid);
+  border-radius: 6px;
+  background: var(--chart-surface);
+  color: var(--chart-ink);
+  font: 700 11px/1.2 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.realPriceChart.chartV2[data-chart-theme="light"] .chartV2FsMarket,
+.realPriceChart.chartV2[data-chart-theme="light"] .chartV2FsInput,
+.realPriceChart.chartV2[data-chart-theme="light"] .chartV2FsSubmit {
+  background: #ffffff;
+  border-color: #d5dde7;
+  color: #172338;
+}
+
+.realPriceChart.chartV2 .chartV2FsInput:focus {
+  border-color: var(--accent);
+}
+
+.realPriceChart.chartV2 .chartV2FsInput::placeholder {
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+.realPriceChart.chartV2 .chartV2FsSubmit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  flex: 0 0 auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.chartV2FsStatus {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.chartV2FsStatus.loading {
+  color: var(--muted);
+}
+
+.chartV2FsStatus.error {
+  color: var(--down);
+}
+
+@media (hover: none) and (pointer: coarse), (max-width: 768px) {
+  .chartV2AssetName {
+    max-width: 110px;
+  }
+  .realPriceChart.chartV2 .chartV2FsSearch {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    gap: 6px;
+  }
+  .realPriceChart.chartV2 .chartV2FsMarket {
+    flex: 0 0 auto;
+    font-size: 14px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 6px;
+  }
+  .realPriceChart.chartV2 .chartV2FsInput {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    font-size: 16px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 8px;
+  }
+  .realPriceChart.chartV2 .chartV2FsSubmit {
+    flex: 0 0 auto;
+    width: auto;
+    height: 30px;
+    min-height: 30px !important;
+    padding: 0 12px;
+  }
+  .chartV2FsStatus {
+    flex: 1 0 100%;
+    max-width: none;
+  }
+}
