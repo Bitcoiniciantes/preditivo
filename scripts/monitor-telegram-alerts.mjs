@@ -14,11 +14,23 @@ import {
 } from "../lib/alerts.ts";
 import { analyze, completedCandles, scoreLabel, wilderRsi } from "../lib/analysis.ts";
 import { bitcoinBuyLevel, bitcoinBuyLevels, bitcoinBuyLevelTransition } from "../lib/bitcoin-buy.ts";
-import { firebaseHistoryConfigured, saveFirebaseHistory } from "../lib/firebase-history.ts";
+import {
+  firebaseHistoryConfigured,
+  markPersonalPriceAlertTriggered,
+  readPersonalPriceAlerts,
+  saveFirebaseHistory,
+} from "../lib/firebase-history.ts";
+import {
+  formatAlertPrice,
+  groupActivePersonalAlertsByAsset,
+  hasCrossedPersonalTarget,
+  resolveProviderSymbol,
+} from "../lib/personal-price-alert.ts";
 
 const SITE_URL = "https://bitcoiniciantes.github.io/preditivo/";
 const STATE_PATH = new URL("../.alert-state/state.json", import.meta.url);
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const PERSONAL_CHAT_ID = process.env.TELEGRAM_CHAT_ID?.trim() || "";
 const SETUP_TEST = process.env.TELEGRAM_SETUP_TEST === "true";
 
 const monitoredPeriods = ["15M", "1H", "4H", "1D", "1S"];
@@ -677,6 +689,118 @@ async function setOutput(name, value) {
   await appendFile(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
 }
 
+async function fetchPersonalAlertPrice(alert) {
+  const symbol = resolveProviderSymbol(alert.market, alert.ticker);
+  if (!symbol) throw new Error("Ticker do alerta pessoal inválido");
+
+  if (alert.market === "crypto") {
+    const body = await fetchJson(
+      `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(symbol)}`,
+    );
+    const price = Number(body?.price);
+    if (!Number.isFinite(price) || price <= 0) {
+      throw new Error(`Preço indisponível na Binance para ${symbol}`);
+    }
+    return price;
+  }
+
+  const body = await fetchJson(
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}`,
+    {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; TermometroTelegramAlerts/1.0)",
+        Accept: "application/json",
+      },
+    },
+  );
+  const result = body?.chart?.result?.[0];
+  const regularPrice = Number(result?.meta?.regularMarketPrice);
+  if (Number.isFinite(regularPrice) && regularPrice > 0) return regularPrice;
+
+  const closes = result?.indicators?.quote?.[0]?.close;
+  if (Array.isArray(closes)) {
+    for (let i = closes.length - 1; i >= 0; i -= 1) {
+      const value = Number(closes[i]);
+      if (Number.isFinite(value) && value > 0) return value;
+    }
+  }
+  throw new Error(`Preço indisponível no Yahoo Finance para ${symbol}`);
+}
+
+function personalPriceAlertMessage(alert, currentPrice) {
+  const marketLabel = alert.market === "b3" ? "B3" : alert.market === "stock" ? "Stock (EUA)" : "Cripto";
+  const directionLabel = alert.direction === "ABOVE" ? "acima de" : "abaixo de";
+  return [
+    "🔔 ALERTA DE PREÇO ATINGIDO",
+    "",
+    `Ativo: ${alert.ticker} (${marketLabel})`,
+    `Alvo (${directionLabel}): ${formatAlertPrice(alert.market, alert.targetPrice)}`,
+    `Preço atual: ${formatAlertPrice(alert.market, currentPrice)}`,
+    `Horário: ${localTime(Date.now())}`,
+    "",
+    "Alerta desarmado automaticamente após este disparo.",
+    SITE_URL,
+  ].join("\n");
+}
+
+async function checkPersonalPriceAlerts(state) {
+  const allAlerts = await readPersonalPriceAlerts();
+  const groups = groupActivePersonalAlertsByAsset(allAlerts);
+  if (!groups.length) {
+    return { checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
+  }
+
+  const quoteCache = new Map();
+  let triggered = 0;
+  let delivered = 0;
+  let disabled = 0;
+  let failed = 0;
+
+  for (const group of groups) {
+    let currentPrice;
+    try {
+      if (quoteCache.has(group.key)) {
+        currentPrice = quoteCache.get(group.key);
+      } else {
+        currentPrice = await fetchPersonalAlertPrice({ market: group.market, ticker: group.ticker });
+        quoteCache.set(group.key, currentPrice);
+      }
+    } catch (error) {
+      console.warn(
+        `Alerta pessoal (${group.ticker}): ${error instanceof Error ? error.message : "falha na cotação"}`,
+      );
+      continue;
+    }
+
+    for (const alert of group.alerts) {
+      if (!hasCrossedPersonalTarget(alert, currentPrice)) continue;
+
+      const text = personalPriceAlertMessage(alert, currentPrice);
+      if (PERSONAL_CHAT_ID) {
+        try {
+          await sendMessage(PERSONAL_CHAT_ID, text);
+          delivered += 1;
+        } catch {
+          failed += 1;
+        }
+      } else {
+        const result = await broadcast(state, text);
+        delivered += result.delivered;
+        disabled += result.disabled;
+        failed += result.failed;
+      }
+
+      await markPersonalPriceAlertTriggered(alert.id, {
+        triggeredAt: Date.now(),
+        triggeredPrice: currentPrice,
+      });
+      triggered += 1;
+    }
+  }
+
+  return { checkedAssets: groups.length, triggered, delivered, disabled, failed };
+}
+
 async function main() {
   if (!TOKEN) throw new Error("TELEGRAM_BOT_TOKEN não configurado");
 
@@ -919,6 +1043,20 @@ async function main() {
           delivery.failed += 1;
         }
       }
+    }
+  }
+
+  let personalAlertResult = { checkedAssets: 0, triggered: 0, delivered: 0, disabled: 0, failed: 0 };
+  if (!SETUP_TEST) {
+    try {
+      personalAlertResult = await checkPersonalPriceAlerts(state);
+      delivery.delivered += personalAlertResult.delivered;
+      delivery.disabled += personalAlertResult.disabled;
+      delivery.failed += personalAlertResult.failed;
+    } catch (error) {
+      console.warn(
+        `Alertas pessoais indisponíveis: ${error instanceof Error ? error.message : "falha desconhecida"}`,
+      );
     }
   }
 

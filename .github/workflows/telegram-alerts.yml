@@ -3,7 +3,7 @@ name: Alertas Telegram
 on:
   workflow_dispatch:
   schedule:
-    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
+    - cron: "*/30 * * * *"
 
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
         run: node scripts/monitor-telegram-alerts.mjs
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FIREBASE_DATABASE_URL: https://mural-bitcoiniciantes-default-rtdb.firebaseio.com
           TELEGRAM_SETUP_TEST: ${{ github.event_name == 'workflow_dispatch' }}

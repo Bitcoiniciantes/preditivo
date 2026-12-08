@@ -10,6 +10,7 @@ import ConfluencePanel from "./ConfluencePanel";
 import PositionPanel from "./PositionPanel";
 import { MarketStreamProvider } from "./MarketStreamProvider";
 import { AlertPanel } from "./AlertPanel";
+import { TelegramPriceAlertBell } from "./TelegramPriceAlertBell";
 import { BtcRadarReversal } from "./BtcRadarReversal";
 import ReverseRsiCard from "./ReverseRsiCard";
 import "./brake-radar.css";
@@ -145,7 +146,7 @@ export function Termometro(){
         setCardsMenuOpen(true);
       }
     }}
-  >MENU <span aria-hidden="true">▾</span></button><a className="externalNav" href="https://estudebitcoin.pages.dev/" target="_blank" rel="noopener noreferrer">Estude <span aria-hidden="true">↗</span></a></nav></header>
+  >MENU <span aria-hidden="true">▾</span></button><TelegramPriceAlertBell /><a className="externalNav" href="https://estudebitcoin.pages.dev/" target="_blank" rel="noopener noreferrer">Estude <span aria-hidden="true">↗</span></a></nav></header>
   <OrbitalMenu
     open={cardsMenuOpen}
     items={cardNavItems}

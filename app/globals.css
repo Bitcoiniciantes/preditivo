@@ -1282,3 +1282,49 @@ body.chartFullscreenLock {
     max-width: none;
   }
 }
+
+/* ── TelegramPriceAlertBell (alerta pessoal 24/7 ao lado do MENU) ── */
+.tgBellWrap{position:relative;display:inline-flex;align-items:center;flex:0 0 auto;z-index:20}
+.tgBellButton{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:999px;border:1px solid #354740;background:#14201c;color:#e9eee8;cursor:pointer;transition:border-color .18s ease,color .18s ease,background .18s ease,transform .18s ease}
+.tgBellButton:hover,.tgBellButton[aria-expanded="true"]{border-color:#54b85a;color:#ffffff;background:#1c2e27;transform:translateY(-1px)}
+.tgBellButton.armed{border-color:#f59e0b;color:#fbbf24;background:#2a200d}
+.tgBellCount{position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#54b85a;color:#07100c;font-size:10px;font-weight:900;line-height:17px;text-align:center;box-shadow:0 0 0 2px #09100e}
+.tgBellPopover{position:absolute;top:calc(100% + 12px);left:50%;transform:translateX(-50%);width:min(330px,calc(100vw - 24px));padding:14px;border:1px solid #2d3c36;border-radius:10px;background:rgba(12,16,14,0.97);box-shadow:0 20px 48px rgba(0,0,0,0.85);backdrop-filter:blur(8px);z-index:120}
+@media(max-width:850px){.tgBellPopover{position:fixed;top:116px;left:50%;transform:translateX(-50%)}}
+.tgBellHead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid #22302b}
+.tgBellHead span{display:block;font-size:8px;letter-spacing:.16em;color:var(--lime);font-weight:800}
+.tgBellHead strong{display:block;font-size:13px;color:var(--paper);margin-top:3px}
+.tgBellClose{width:24px;height:24px;border:1px solid #2b3934;border-radius:6px;background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer}
+.tgBellClose:hover{color:var(--paper);border-color:#495c54}
+.tgBellForm{display:flex;flex-direction:column;gap:9px;margin-top:10px}
+.tgBellMarkets{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.tgBellMarkets button{padding:6px 4px;border:1px solid #2b3934;border-radius:6px;background:#0a110f;color:#9aa7a1;font-size:10px;font-weight:700;cursor:pointer}
+.tgBellMarkets button.active{border-color:var(--lime);background:#54b85a24;color:#e9eee8}
+.tgBellField{display:flex;flex-direction:column;gap:4px}
+.tgBellField span{font-size:9px;letter-spacing:.12em;color:var(--muted);font-weight:800}
+.tgBellField input{width:100%;padding:8px 10px;border:1px solid #2f3f39;border-radius:6px;background:#09100e;color:var(--paper);font-size:12px;font-weight:700;outline:none}
+.tgBellField input:focus{border-color:var(--lime)}
+.tgBellActions{display:flex;gap:6px;margin-top:2px}
+.tgBellSubmit{flex:1;padding:9px 12px;border:0;border-radius:6px;background:var(--lime);color:#07100c;font-size:11px;font-weight:900;cursor:pointer}
+.tgBellSubmit:disabled{opacity:.6;cursor:wait}
+.tgBellFeedback{margin:8px 0 0;font-size:10px;line-height:1.45}
+.tgBellFeedback.ok{color:#9ce8a6}
+.tgBellFeedback.error{color:#ff8a93}
+.tgBellPopover .tgBellListSection{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08)}
+.tgBellPopover .tgBellListHead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:7px}
+.tgBellPopover .tgBellListHead>span:first-child{font-size:11px;line-height:1.2;letter-spacing:.08em;text-transform:uppercase;color:#8b9a92;font-weight:700}
+.tgBellPopover .tgBellListBadge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;border-radius:999px;background:rgba(84,184,90,0.16);border:1px solid rgba(84,184,90,0.35);color:#8ce899;font-size:10px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.tgBellPopover .tgBellEmpty{margin:4px 0 0;font-size:11px;color:#8b9a92}
+.tgBellPopover .tgBellList{list-style:none;margin:0;padding:0 2px 0 0;display:flex;flex-direction:column;gap:5px;max-height:180px;overflow-y:auto}
+.tgBellPopover .tgBellRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid rgba(255,255,255,0.08);border-radius:6px;background:rgba(255,255,255,0.03);line-height:1.2}
+.tgBellPopover .tgBellTag{flex:0 0 auto;font-size:9px;font-weight:800;letter-spacing:.06em;line-height:1;padding:2px 5px;border-radius:4px;border:1px solid rgba(255,255,255,0.12);color:#9aa7a1;background:#0c1310;text-transform:uppercase}
+.tgBellPopover .tgBellTag.crypto{color:#fbbf24;border-color:rgba(245,158,11,0.35)}
+.tgBellPopover .tgBellTag.stock{color:#7cc4ff;border-color:rgba(124,196,255,0.35)}
+.tgBellPopover .tgBellTag.b3{color:#7de698;border-color:rgba(84,184,90,0.35)}
+.tgBellPopover .tgBellTicker{flex:0 0 auto;font-size:12px;font-weight:700;color:var(--paper);letter-spacing:.02em}
+.tgBellPopover .tgBellTarget{margin-left:auto;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tgBellPopover .tgBellTarget.up{color:#8ce899}
+.tgBellPopover .tgBellTarget.down{color:#ff8a93}
+.tgBellPopover .tgBellRowDelete{flex:0 0 auto;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid transparent;border-radius:4px;background:transparent;color:#8b9a92;font-size:14px;line-height:1;cursor:pointer;transition:color .15s ease,background .15s ease,border-color .15s ease}
+.tgBellPopover .tgBellRowDelete:hover{border-color:rgba(255,91,103,0.45);color:#ff6b76;background:rgba(255,91,103,0.14)}
+.tgBellPopover .tgBellRowDelete:disabled{opacity:.5;cursor:wait}

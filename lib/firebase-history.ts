@@ -1,4 +1,5 @@
 import { createSign } from "node:crypto";
+import { parsePersonalPriceAlertsMap, type PersonalPriceAlertItem } from "./personal-price-alert.ts";
 
 const DATABASE_URL =
   process.env.FIREBASE_DATABASE_URL ??
@@ -116,4 +117,50 @@ export async function saveFirebaseHistory(
   );
   if (!response.ok) throw new Error(`Firebase recusou o histórico (${response.status})`);
   return { configured: true, readings: readings.length, events: events.length };
+}
+
+export async function readPersonalPriceAlerts(): Promise<PersonalPriceAlertItem[]> {
+  if (!SERVICE_ACCOUNT_JSON) return [];
+  const serviceAccount = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
+  const token = await accessToken(serviceAccount);
+  const response = await fetch(
+    `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts.json?access_token=${encodeURIComponent(token)}`,
+    {
+      method: "GET",
+      signal: AbortSignal.timeout(12_000),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Firebase recusou leitura dos alertas pessoais (${response.status})`);
+  }
+  const body = await response.json().catch(() => null);
+  return parsePersonalPriceAlertsMap(body);
+}
+
+export async function markPersonalPriceAlertTriggered(
+  id: string,
+  payload: {
+    triggeredAt: number;
+    triggeredPrice: number;
+  },
+): Promise<void> {
+  if (!SERVICE_ACCOUNT_JSON) return;
+  const serviceAccount = JSON.parse(SERVICE_ACCOUNT_JSON) as ServiceAccount;
+  const token = await accessToken(serviceAccount);
+  const response = await fetch(
+    `${DATABASE_URL.replace(/\/$/, "")}/termometro/personal_price_alerts/${encodeURIComponent(id)}.json?access_token=${encodeURIComponent(token)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        active: false,
+        triggeredAt: payload.triggeredAt,
+        triggeredPrice: payload.triggeredPrice,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Firebase recusou atualização do alerta pessoal ${id} (${response.status})`);
+  }
 }
