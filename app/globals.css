@@ -776,3 +776,330 @@ footer{border-top:2px solid #344a40;background:#0d1512;box-shadow:inset 0 1px 0 
 .cardNavHighlight:focus{outline:none}
 @keyframes cardNavHighlight{0%,100%{box-shadow:none}12%,58%{box-shadow:0 0 0 1px #f7931a,0 0 0 5px #f7931a22,0 0 30px #f7931a3d}}
 @media(prefers-reduced-motion:reduce){.cardNavHighlight{animation:none;box-shadow:0 0 0 2px #f7931a}}
+
+
+/* Motor Gráfico V2 (Candles + Gestos + Desenhos + Tela Cheia iOS/Desktop) */
+.realPriceChart.chartV2 {
+  --muted: #82908a;
+  --grid: #26312d;
+  --up: #2ee8c2;
+  --down: #ff5b67;
+  --accent: #54b85a;
+  --chart-surface: #0d1512;
+  --chart-ink: #e9eee8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 400px;
+  padding: 8px 10px 6px;
+  background: var(--chart-surface);
+  color: var(--chart-ink);
+  overflow: hidden;
+}
+
+.realPriceChart.chartV2[data-chart-theme="light"] {
+  --muted: #465b74;
+  --grid: #dce5ef;
+  --up: #00985d;
+  --down: #e72846;
+  --accent: #245ed3;
+  --chart-surface: #ffffff;
+  --chart-ink: #172338;
+}
+
+.chartV2Toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  flex: 0 0 auto;
+}
+
+.chartV2Identity {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chartV2Identity strong {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--chart-ink);
+}
+
+.chartV2Identity span {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.chartV2SyncWarn {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  background: rgba(234, 179, 8, 0.14);
+  color: #eab308 !important;
+  font-size: 9px !important;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.chartV2Actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.chartV2DrawGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 2px;
+}
+
+.chartV2Btn,
+.chartV2Select {
+  font: 700 10px/1.25 system-ui, sans-serif;
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 1px solid var(--grid);
+  border-radius: 5px;
+  background: var(--chart-surface);
+  color: var(--chart-ink);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.chartV2Btn:hover,
+.chartV2Select:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chartV2Btn.active,
+.chartV2Btn[aria-pressed="true"]:not(.chartV2ThemeBtn) {
+  background: #2962ff;
+  border-color: #2962ff;
+  color: #ffffff;
+}
+
+.chartV2ThemeBtn {
+  min-width: 28px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.chartV2ExitBtn {
+  border-color: rgba(255, 91, 103, 0.65);
+  color: var(--down);
+}
+
+.chartV2Actions .alertToggleBtn {
+  min-height: 26px;
+  padding: 4px 8px;
+  font-size: 10px;
+}
+
+.chartV2Ohlc {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chartV2OhlcTime {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chartV2Ohlc dl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.chartV2Ohlc dl div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.chartV2Ohlc dt {
+  color: var(--muted);
+  font-size: 9.5px;
+  text-transform: uppercase;
+}
+
+.chartV2Ohlc dd {
+  margin: 0;
+  font-weight: 800;
+}
+
+.chartV2Ohlc .chartV2OhlcMax {
+  color: var(--up);
+}
+
+.chartV2Ohlc .chartV2OhlcMin {
+  color: var(--down);
+}
+
+.chartV2CanvasWrap {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+}
+
+.chartV2CanvasWrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chartV2CanvasWrap canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.chartV2CanvasWrap canvas[data-pointer-focus]:focus {
+  outline: none;
+}
+
+.chartV2EmptyOverlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  background: var(--chart-surface);
+}
+
+/* Tela cheia (iOS Safari + Desktop) */
+html.chartFullscreenLock,
+body.chartFullscreenLock {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+body.chartFullscreenLock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+
+.realPriceChart.chartV2.is-chart-fullscreen,
+.realPriceChart.chartV2:fullscreen,
+.realPriceChart.chartV2:-webkit-full-screen {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  z-index: 9999 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  overscroll-behavior: contain;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)) !important;
+}
+
+.chartV2FsBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  flex: 0 0 auto;
+  padding: 6px 0;
+  border-top: 1px solid var(--grid);
+  border-bottom: 1px solid var(--grid);
+}
+
+.chartV2FsAssets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.chartV2FsAssetList {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 1px;
+}
+
+.chartV2FsPeriods {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chartV2Chip {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--grid);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: 700 10.5px/1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chartV2Chip:hover {
+  border-color: var(--accent);
+  color: var(--chart-ink);
+}
+
+.chartV2Chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #07100c;
+}
+
+.realPriceChart.chartV2[data-chart-theme="light"] .chartV2Chip.active {
+  color: #ffffff;
+}
+
+@media (hover: none) and (pointer: coarse), (max-width: 768px) {
+  .chartV2DrawGroup {
+    display: none !important;
+  }
+  .realPriceChart.chartV2 {
+    height: 360px;
+    padding: 6px 8px 4px;
+  }
+  .chartV2Ohlc dl {
+    gap: 4px 8px;
+  }
+}

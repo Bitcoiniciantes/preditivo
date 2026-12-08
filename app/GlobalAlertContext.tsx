@@ -573,6 +573,9 @@ export function GlobalAlertProvider({
   useEffect(() => {
     if (state.events.length === 0) return;
     playAlertSound();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("PriceAlertTriggered"));
+    }
   }, [eventsKey]);
 
   // Carregamento inicial (Hydration) — baseline reconstruído nulo.

@@ -1,12 +1,31 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { buildPriceGeometry } from "../lib/chart";
+import { useEffect, useRef, useState } from "react";
+import {
+  formatChartPrice,
+  mountChartEngine,
+  type ChartDrawMode,
+  type ChartEngineInstance,
+  type ChartOverlayContext,
+  type ChartReadout,
+  type ChartScaleMode,
+} from "../lib/chart-engine";
+import { displayAsset } from "../lib/config";
+import {
+  createMarkersSyncController,
+  type MarkersSyncController,
+  type SyncStatus,
+} from "../lib/markers-sync";
 import type { Candle } from "../lib/types";
 import { useGlobalAlerts } from "./GlobalAlertContext";
 
 type Props = {
   asset: string;
+  ticker?: string;
+  assets?: string[];
+  onSelectAsset?: (asset: string) => void;
+  periods?: readonly string[];
+  onChangePeriod?: (period: string) => void;
   candles: Candle[];
   currentPrice: number;
   currency: string;
@@ -16,102 +35,655 @@ type Props = {
   support: number;
 };
 
-function formatPriceNumber(value: number) {
-  const maximumFractionDigits = value >= 1 ? 2 : 6;
-  return value.toLocaleString("pt-BR", { maximumFractionDigits });
-}
+type ChartTheme = "dark" | "light";
 
-function formatPrice(value: number, currency: string) {
-  return `${currency} ${formatPriceNumber(value)}`;
-}
+const CHART_THEME_KEY = "preditivo:chart-theme";
+const POLL_INTERVAL_MS = 30_000;
 
-function formatDate(time: number, period: string) {
-  const options: Intl.DateTimeFormatOptions = period === "1H" || period === "4H"
-    ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }
-    : { day: "2-digit", month: "short", year: "2-digit" };
+function formatOhlcDate(time: number, period: string): string {
+  const options: Intl.DateTimeFormatOptions =
+    period === "15M" || period === "1H" || period === "4H"
+      ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }
+      : { day: "2-digit", month: "short", year: "2-digit" };
   return new Date(time).toLocaleString("pt-BR", { ...options, timeZone: "America/Sao_Paulo" });
 }
 
-export default function PriceStructureChart({ asset, candles, currentPrice, currency, loading, period, resistance, support }: Props) {
-  const geometry = useMemo(() => buildPriceGeometry(candles, 48), [candles]);
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (!el || typeof el !== "object") return false;
+  const node = el as { tagName?: string; isContentEditable?: boolean };
+  const tag = String(node.tagName || "").toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(node.isContentEditable);
+}
+
+export default function PriceStructureChart({
+  asset,
+  ticker,
+  assets = [],
+  onSelectAsset,
+  periods = [],
+  onChangePeriod,
+  candles,
+  currentPrice,
+  currency,
+  loading,
+  period,
+  resistance,
+  support,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<ChartEngineInstance | null>(null);
+  const syncRef = useRef<MarkersSyncController | null>(null);
+
+  const [theme, setTheme] = useState<ChartTheme>("dark");
+  const [scale, setScale] = useState<ChartScaleMode>("auto");
+  const [drawMode, setDrawMode] = useState<ChartDrawMode>(null);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [readout, setReadout] = useState<ChartReadout | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("ready");
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
+
+  const markerAsset = ticker || asset;
+
+  // Refs sempre atualizadas para o motor imperativo sem remontar o canvas
+  const overlayDataRef = useRef({
+    support,
+    resistance,
+    currentPrice,
+    currency,
+    theme,
+  });
+  const markerAssetRef = useRef(markerAsset);
+  const prevContextRef = useRef<{ assetKey: string; period: string } | null>(null);
+  const bodyScrollLockRef = useRef<{ scrollY: number; active: boolean }>({ scrollY: 0, active: false });
+
+  useEffect(() => {
+    overlayDataRef.current = { support, resistance, currentPrice, currency, theme };
+    engineRef.current?.draw();
+  }, [support, resistance, currentPrice, currency, theme]);
+
+  useEffect(() => {
+    markerAssetRef.current = markerAsset;
+  }, [markerAsset]);
 
   // Motor global de alertas: o GRÁFICO é a fonte dos níveis. Envia S/R ao
   // motor via updateLevels (que congela enquanto o alerta estiver ativo).
-  // O clique no sino apenas alterna o estado (toggleAlert).
+  // Preserva o comportamento original de desenhar os níveis vivos recebidos por props.
   const { alertConfigs, updateLevels, toggleAlert } = useGlobalAlerts();
   const isAlertEnabled = alertConfigs[asset]?.enabled ?? false;
 
-  // Sincroniza os níveis calculados do gráfico com o motor.
   useEffect(() => {
     if (support > 0 && resistance > 0) {
       updateLevels(asset, support, resistance, period);
     }
   }, [asset, support, resistance, period, updateLevels]);
 
-  const handleAlertToggle = () => {
-    toggleAlert(asset);
+  // Hidratação segura de tema e detecção de dispositivo touch (somente client)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(CHART_THEME_KEY);
+      if (saved === "light" || saved === "dark") {
+        setTheme(saved);
+      }
+    } catch {
+      // localStorage indisponível
+    }
+
+    const mq = window.matchMedia?.("(hover: none) and (pointer: coarse)");
+    const updateTouch = () => {
+      setIsTouchDevice(Boolean(mq?.matches || window.innerWidth <= 768));
+    };
+    updateTouch();
+    mq?.addEventListener?.("change", updateTouch);
+    window.addEventListener("resize", updateTouch);
+    return () => {
+      mq?.removeEventListener?.("change", updateTouch);
+      window.removeEventListener("resize", updateTouch);
+    };
+  }, []);
+
+  // Instância encapsulada do controlador de sync V2 (sem vazar entre montagens/HMR)
+  useEffect(() => {
+    const controller = createMarkersSyncController({
+      onRemoteDrawings(targetAsset, drawings) {
+        if (targetAsset === markerAssetRef.current) {
+          engineRef.current?.setDrawings(drawings);
+        }
+      },
+      onSyncStatusChange(targetAsset, status) {
+        if (targetAsset === markerAssetRef.current) {
+          setSyncStatus(status);
+        }
+      },
+    });
+    syncRef.current = controller;
+    return () => {
+      controller.destroy();
+      if (syncRef.current === controller) {
+        syncRef.current = null;
+      }
+    };
+  }, []);
+
+  // Montagem única do motor Canvas 2D (zero remount no tick ao vivo)
+  useEffect(() => {
+    const panel = containerRef.current;
+    if (!panel) return;
+
+    const drawOverlay = ({ ctx, width, bottom, plot, low, high, y }: ChartOverlayContext) => {
+      const {
+        support: sup,
+        resistance: res,
+        currentPrice: cur,
+        currency: curCcy,
+        theme: activeTheme,
+      } = overlayDataRef.current;
+
+      const isLight = activeTheme === "light";
+      const resColor = isLight ? "#d92b4b" : "#ff5b67";
+      const supColor = isLight ? "#008f5a" : "#2ee8c2";
+      const priceColor = isLight ? "#1d6fe2" : "#4aa8ff";
+      const labelBg = isLight ? "rgba(255,255,255,0.9)" : "rgba(13,21,18,0.88)";
+
+      ctx.save();
+      try {
+        ctx.beginPath();
+        ctx.rect(0, 0, plot, bottom);
+        ctx.clip();
+
+        const drawLevelLine = (value: number, stroke: string, labelText?: string) => {
+          if (!(value > 0) || !Number.isFinite(value)) return;
+          if (value < low || value > high) return;
+          const py = y(value);
+          if (!Number.isFinite(py) || py < 0 || py > bottom) return;
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1.25;
+          ctx.moveTo(0, py);
+          ctx.lineTo(plot, py);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (labelText) {
+            ctx.font = "700 9.5px system-ui, sans-serif";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "bottom";
+            const textW = ctx.measureText(labelText).width;
+            const boxY = Math.max(14, py - 2);
+            ctx.fillStyle = labelBg;
+            ctx.fillRect(4, boxY - 12, textW + 8, 13);
+            ctx.fillStyle = stroke;
+            ctx.fillText(labelText, 8, boxY - 1);
+          }
+          ctx.restore();
+        };
+
+        drawLevelLine(res, resColor, `Resistência ${formatChartPrice(res, curCcy)}`);
+        drawLevelLine(sup, supColor, `Suporte ${formatChartPrice(sup, curCcy)}`);
+        drawLevelLine(cur, priceColor);
+      } finally {
+        ctx.restore();
+      }
+
+      // Badge do preço atual no eixo Y
+      if (cur > 0 && Number.isFinite(cur) && cur >= low && cur <= high) {
+        const py = Math.max(9, Math.min(bottom - 9, y(cur)));
+        ctx.save();
+        ctx.font = "700 10.5px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = priceColor;
+        ctx.fillRect(plot + 1, py - 9, width - plot - 1, 18);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(formatChartPrice(cur, curCcy, (high - low) / 5), (plot + width) / 2, py, width - plot - 5);
+        ctx.restore();
+      }
+    };
+
+    const engine = mountChartEngine(panel, {
+      kind: "crypto",
+      candles: [],
+      currency: overlayDataRef.current.currency,
+      limit: 300,
+      compact: true,
+      nonNegative: true,
+      overlay: drawOverlay,
+      onReadoutChange: setReadout,
+      onScaleChange: setScale,
+      onDrawModeChange: setDrawMode,
+      onSelectionChange: setSelectedDrawingId,
+      onDrawingsChange(nextDrawings) {
+        const currentAsset = markerAssetRef.current;
+        void syncRef.current?.push(currentAsset, nextDrawings);
+      },
+    });
+
+    engineRef.current = engine;
+    return () => {
+      engine.destroy();
+      if (engineRef.current === engine) {
+        engineRef.current = null;
+      }
+    };
+  }, []);
+
+  // Atualização imperativa de candles (reseta viewport APENAS quando ativo ou período muda)
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const prev = prevContextRef.current;
+    const contextChanged = !prev || prev.assetKey !== markerAsset || prev.period !== period;
+    prevContextRef.current = { assetKey: markerAsset, period };
+    engine.update({ candles, currency, nonNegative: true }, contextChanged);
+  }, [candles, currency, markerAsset, period]);
+
+  // Carga local + sync remoto V2 por ativo (sem timeframe) + polling discreto
+  useEffect(() => {
+    const controller = syncRef.current;
+    const engine = engineRef.current;
+    if (!controller || !engine) return;
+
+    const local = controller.loadLocal(markerAsset);
+    engine.setDrawings(local);
+    setSyncStatus(controller.getStatus(markerAsset));
+    void controller.pull(markerAsset);
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        void controller.pull(markerAsset);
+      }
+    };
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void controller.pull(markerAsset);
+      }
+    }, POLL_INTERVAL_MS);
+
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      controller.abortPendingPull();
+    };
+  }, [markerAsset]);
+
+  // Atalhos globais seguros (Esc para sair de tela cheia/desenho, Delete/Backspace para apagar desenho)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+      const engine = engineRef.current;
+      if (e.key === "Escape") {
+        if (engine?.getDrawMode()) {
+          engine.setDrawMode(null);
+          e.preventDefault();
+          return;
+        }
+        if (isFullscreen) {
+          const fsEl =
+            document.fullscreenElement ||
+            (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+          if (!fsEl) {
+            setIsFullscreen(false);
+            e.preventDefault();
+          }
+        }
+      } else if ((e.key === "Delete" || e.key === "Backspace") && engine?.getSelectedDrawingId()) {
+        if (engine.deleteSelectedDrawing()) {
+          e.preventDefault();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isFullscreen]);
+
+  // Sincronização da Fullscreen API nativa + lock de scroll no body compatível com iOS
+  useEffect(() => {
+    const onFsChange = () => {
+      const container = containerRef.current;
+      const fsEl =
+        document.fullscreenElement ||
+        (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+      if (container && fsEl === container) {
+        setIsFullscreen(true);
+      } else if (!fsEl) {
+        setIsFullscreen(false);
+      }
+      window.requestAnimationFrame(() => engineRef.current?.draw());
+    };
+
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isFullscreen) {
+      if (!bodyScrollLockRef.current.active) {
+        const scrollY = window.scrollY;
+        bodyScrollLockRef.current = { scrollY, active: true };
+        document.documentElement.classList.add("chartFullscreenLock");
+        document.body.classList.add("chartFullscreenLock");
+        document.body.style.top = `-${scrollY}px`;
+      }
+    } else if (bodyScrollLockRef.current.active) {
+      const { scrollY } = bodyScrollLockRef.current;
+      bodyScrollLockRef.current = { scrollY: 0, active: false };
+      document.documentElement.classList.remove("chartFullscreenLock");
+      document.body.classList.remove("chartFullscreenLock");
+      document.body.style.top = "";
+      window.scrollTo({ top: scrollY, behavior: "auto" });
+    }
+
+    const frame = window.requestAnimationFrame(() => engineRef.current?.draw());
+    return () => window.cancelAnimationFrame(frame);
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    return () => {
+      if (bodyScrollLockRef.current.active) {
+        const { scrollY } = bodyScrollLockRef.current;
+        bodyScrollLockRef.current = { scrollY: 0, active: false };
+        document.documentElement.classList.remove("chartFullscreenLock");
+        document.body.classList.remove("chartFullscreenLock");
+        document.body.style.top = "";
+        window.scrollTo({ top: scrollY, behavior: "auto" });
+      }
+    };
+  }, []);
+
+  const handleToggleTheme = () => {
+    const next: ChartTheme = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      window.localStorage.setItem(CHART_THEME_KEY, next);
+    } catch {
+      // ignorar
+    }
   };
 
-  if (!geometry) {
-    return <div className="priceChart priceChartEmpty" aria-busy={loading}>
-      <span>{loading ? "Carregando candles reais…" : "Histórico insuficiente para desenhar o gráfico"}</span>
-    </div>;
-  }
+  const handleScaleChange = (next: ChartScaleMode) => {
+    setScale(next);
+    engineRef.current?.setScale(next);
+  };
 
-  const selectedIndex = Math.min(hoveredIndex ?? geometry.candles.length - 1, geometry.candles.length - 1);
-  const selected = geometry.candles[selectedIndex];
-  const first = geometry.candles[0];
-  const middle = geometry.candles[Math.floor(geometry.candles.length / 2)];
-  const last = geometry.candles.at(-1)!;
-  const selectedTone = selected.direction === "up" ? "up" : "down";
-  const level = (value: number) => `${geometry.scale(value)}%`;
+  const handleGoToNow = () => {
+    engineRef.current?.goToNow();
+  };
 
-  return <div className="priceChart realPriceChart">
-    <div className="chartHeaderControls">
-      <button
-        type="button"
-        onClick={handleAlertToggle}
-        className={`alertToggleBtn ${isAlertEnabled ? "active" : ""}`}
-        aria-pressed={isAlertEnabled}
-        title={isAlertEnabled ? "Desativar alertas de suporte e resistência" : "Ativar alertas de suporte e resistência"}
-      >
-        {isAlertEnabled ? "🔔 Alertas Ativos" : "🔕 Ativar Alertas"}
-      </button>
+  const handleEnterFullscreen = async () => {
+    setIsFullscreen(true);
+    const el = containerRef.current as
+      | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+      | null;
+    try {
+      if (el?.requestFullscreen) {
+        await el.requestFullscreen();
+      } else if (el?.webkitRequestFullscreen) {
+        await el.webkitRequestFullscreen();
+      }
+    } catch {
+      // Fallback CSS (.is-chart-fullscreen) já ativo — principal no iOS Safari
+    }
+  };
+
+  const handleExitFullscreen = async () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+        await doc.webkitExitFullscreen();
+      }
+    } catch {
+      // ignorar
+    } finally {
+      setIsFullscreen(false);
+    }
+  };
+
+  const handleToggleFullscreen = () => {
+    if (isFullscreen) {
+      void handleExitFullscreen();
+    } else {
+      void handleEnterFullscreen();
+    }
+  };
+
+  const handleToggleDrawMode = (mode: "hline" | "ray") => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setDrawMode(engine.getDrawMode() === mode ? null : mode);
+  };
+
+  const handleDeleteDrawings = () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setDrawMode(null);
+    if (!engine.deleteSelectedDrawing()) {
+      engine.clearDrawings();
+    }
+  };
+
+  const stepAsset = (delta: number) => {
+    if (!assets.length || !onSelectAsset) return;
+    const currentIdx = assets.indexOf(ticker || asset);
+    const nextIdx =
+      currentIdx < 0
+        ? delta > 0
+          ? 0
+          : assets.length - 1
+        : (currentIdx + delta + assets.length) % assets.length;
+    onSelectAsset(assets[nextIdx]);
+  };
+
+  const hasCandles = candles.length >= 2;
+
+  return (
+    <div
+      ref={containerRef}
+      className={`priceChart realPriceChart chartV2 ${isFullscreen ? "is-chart-fullscreen" : ""}`}
+      data-chart-theme={theme}
+      aria-busy={loading}
+    >
+      <div className="chartV2Toolbar">
+        <div className="chartV2Identity">
+          <strong>{asset}</strong>
+          <span>
+            {period} · {currency}
+          </span>
+          {syncStatus === "unavailable" && (
+            <span className="chartV2SyncWarn" role="status">
+              Sync indisponível
+            </span>
+          )}
+        </div>
+
+        <div className="chartV2Actions">
+          {!isTouchDevice && (
+            <div className="chartV2DrawGroup" role="group" aria-label="Ferramentas de desenho">
+              <button
+                type="button"
+                className={`chartV2Btn ${drawMode === "hline" ? "active" : ""}`}
+                aria-pressed={drawMode === "hline"}
+                onClick={() => handleToggleDrawMode("hline")}
+                title="Linha horizontal (1 clique)"
+              >
+                Linha H
+              </button>
+              <button
+                type="button"
+                className={`chartV2Btn ${drawMode === "ray" ? "active" : ""}`}
+                aria-pressed={drawMode === "ray"}
+                onClick={() => handleToggleDrawMode("ray")}
+                title="Raio / linha de tendência (2 cliques)"
+              >
+                Raio
+              </button>
+              <button
+                type="button"
+                className="chartV2Btn"
+                onClick={handleDeleteDrawings}
+                title={selectedDrawingId ? "Apagar desenho selecionado" : "Limpar desenhos do ativo"}
+              >
+                Apagar
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="chartV2Btn chartV2ThemeBtn"
+            onClick={handleToggleTheme}
+            aria-pressed={theme === "dark"}
+            aria-label={theme === "dark" ? "Ativar modo claro no gráfico" : "Ativar modo escuro no gráfico"}
+            title={theme === "dark" ? "Modo claro (Dia)" : "Modo escuro (Noite)"}
+          >
+            {theme === "dark" ? "☀" : "☾"}
+          </button>
+
+          <select
+            className="chartV2Select"
+            data-scale
+            aria-label="Escala de preços"
+            value={scale}
+            onChange={(e) => handleScaleChange(e.target.value === "manual" ? "manual" : "auto")}
+          >
+            <option value="auto">Auto</option>
+            <option value="manual">Manual</option>
+          </select>
+
+          <button type="button" className="chartV2Btn" data-now onClick={handleGoToNow}>
+            Agora
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleAlert(asset)}
+            className={`alertToggleBtn ${isAlertEnabled ? "active" : ""}`}
+            aria-pressed={isAlertEnabled}
+            title={
+              isAlertEnabled
+                ? "Desativar alertas de suporte e resistência"
+                : "Ativar alertas de suporte e resistência"
+            }
+          >
+            {isAlertEnabled ? "🔔 Alertas" : "🔕 Alertas"}
+          </button>
+
+          <button
+            type="button"
+            className={`chartV2Btn ${isFullscreen ? "chartV2ExitBtn" : ""}`}
+            data-fullscreen
+            onClick={handleToggleFullscreen}
+          >
+            {isFullscreen ? "Sair" : "Tela cheia"}
+          </button>
+        </div>
+      </div>
+
+      {isFullscreen && (
+        <div className="chartV2FsBar" role="toolbar" aria-label="Controles em tela cheia">
+          {assets.length > 0 && onSelectAsset && (
+            <div className="chartV2FsAssets">
+              <button
+                type="button"
+                className="chartV2Btn"
+                onClick={() => stepAsset(-1)}
+                aria-label="Ativo anterior"
+              >
+                ‹
+              </button>
+              <div className="chartV2FsAssetList">
+                {assets.map((item) => {
+                  const active = item === (ticker || asset);
+                  return (
+                    <button
+                      key={`fs-asset-${item}`}
+                      type="button"
+                      className={`chartV2Chip ${active ? "active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => onSelectAsset(item)}
+                    >
+                      {displayAsset(item)}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="chartV2Btn"
+                onClick={() => stepAsset(1)}
+                aria-label="Próximo ativo"
+              >
+                ›
+              </button>
+            </div>
+          )}
+
+          {periods.length > 0 && onChangePeriod && (
+            <div className="chartV2FsPeriods" role="group" aria-label="Timeframe em tela cheia">
+              {periods.map((p) => (
+                <button
+                  key={`fs-period-${p}`}
+                  type="button"
+                  className={`chartV2Chip ${period === p ? "active" : ""}`}
+                  aria-pressed={period === p}
+                  onClick={() => onChangePeriod(p)}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="chartV2Ohlc" aria-live="polite">
+        {readout ? (
+          <>
+            <span className="chartV2OhlcTime">
+              {formatOhlcDate(readout.time, period)}
+              {readout.pinned ? " · Fixado" : ""}
+            </span>
+            <dl>
+              <div>
+                <dt>Máx</dt>
+                <dd className="chartV2OhlcMax">{formatChartPrice(readout.high, currency)}</dd>
+              </div>
+              <div>
+                <dt>Mín</dt>
+                <dd className="chartV2OhlcMin">{formatChartPrice(readout.low, currency)}</dd>
+              </div>
+            </dl>
+          </>
+        ) : (
+          <span className="chartV2OhlcTime">
+            {loading ? "Carregando candles reais…" : "Histórico insuficiente para desenhar o gráfico"}
+          </span>
+        )}
+      </div>
+
+      <div className="chartV2CanvasWrap">
+        <canvas
+          tabIndex={0}
+          aria-label={`Gráfico de candles de ${asset} no período ${period}`}
+        />
+        {!hasCandles && (
+          <div className="chartV2EmptyOverlay">
+            <span>{loading ? "Carregando candles reais…" : "Histórico insuficiente para desenhar o gráfico"}</span>
+          </div>
+        )}
+      </div>
     </div>
-    <div className="chartIdentity" aria-hidden="true"><b>{asset}</b><span>{period} · OHLC REAL</span></div>
-    <div className={`chartOhlc ${selectedTone}`} aria-live="polite">
-      <span>{formatDate(selected.time, period)}</span>
-      <dl>
-        <div><dt>A</dt><dd>{formatPrice(selected.open, currency)}</dd></div>
-        <div><dt>Máx</dt><dd>{formatPrice(selected.high, currency)}</dd></div>
-        <div><dt>Mín</dt><dd>{formatPrice(selected.low, currency)}</dd></div>
-        <div><dt>F</dt><dd>{formatPrice(selected.close, currency)}</dd></div>
-      </dl>
-    </div>
-    <div className="chartAxis" aria-hidden="true">
-      <span>{formatPrice(geometry.max, currency)}</span>
-      <span>{formatPrice(geometry.mid, currency)}</span>
-      <span>{formatPrice(geometry.min, currency)}</span>
-    </div>
-    <div className="candlePlot" onMouseLeave={() => setHoveredIndex(null)}>
-      {resistance > 0 && <div className="priceLevel resistanceLevel" style={{ top: level(resistance) }}><span>Resistência</span></div>}
-      {support > 0 && <div className="priceLevel supportLevel" style={{ top: level(support) }}><span>Suporte</span></div>}
-      {currentPrice > 0 && <div className="priceLevel currentPriceLevel" style={{ top: level(currentPrice) }}><span>{formatPriceNumber(currentPrice)}</span></div>}
-      {geometry.candles.map((candle, index) => <button
-        type="button"
-        key={`${candle.time}-${index}`}
-        className={`realCandle ${candle.direction} ${index === geometry.candles.length - 1 ? "forming" : ""}`}
-        style={{ left: `${index / geometry.candles.length * 100}%`, width: `${100 / geometry.candles.length}%` }}
-        onMouseEnter={() => setHoveredIndex(index)}
-        onFocus={() => setHoveredIndex(index)}
-        onBlur={() => setHoveredIndex(null)}
-        aria-label={`${formatDate(candle.time, period)}: abertura ${formatPrice(candle.open, currency)}, máxima ${formatPrice(candle.high, currency)}, mínima ${formatPrice(candle.low, currency)}, fechamento ${formatPrice(candle.close, currency)}`}
-      >
-        <i className="candleWick" style={{ top: `${candle.wickTop}%`, height: `${candle.wickHeight}%` }}/>
-        <b className="candleBody" style={{ top: `${candle.bodyTop}%`, height: `${candle.bodyHeight}%` }}/>
-      </button>)}
-    </div>
-    <div className="chartDates" aria-hidden="true"><span>{formatDate(first.time, period)}</span><span>{formatDate(middle.time, period)}</span><span>{formatDate(last.time, period)}</span></div>
-  </div>;
+  );
 }
