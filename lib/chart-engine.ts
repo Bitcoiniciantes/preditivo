@@ -43,6 +43,7 @@ export type ChartOverlayContext = {
   low: number;
   high: number;
   y: (value: number) => number;
+  reserveYAxisY?: (py: number) => void;
 };
 
 export type ChartReadout = {
@@ -661,7 +662,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    plot = Math.max(1, width - (options.axisWidth ?? (width < 600 ? 68 : 86)));
+    plot = Math.max(1, width - (options.axisWidth ?? (width < 600 ? 76 : 90)));
     bottom = Math.max(28, height - 30);
 
     const visible = view.visible;
@@ -720,11 +721,8 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       ctx.globalAlpha = 1;
     };
 
-    // Grade horizontal + rótulos do eixo Y
-    ctx.font = "11.5px system-ui, sans-serif";
-    ctx.fillStyle = mutedColor;
-    ctx.textAlign = "start";
-    ctx.textBaseline = "alphabetic";
+    // Grade horizontal + coleta de rótulos do eixo Y (desenhados após badges para evitar colisão)
+    const gridTicks: Array<{ py: number; label: string }> = [];
     for (let i = 0; i <= 5; i += 1) {
       const price = low + ((high - low) * i) / 5;
       const py = y(price);
@@ -733,8 +731,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
         strokeLine(0, py, plot, py, gridColor);
         ctx.globalAlpha = 1;
       }
-      const label = formatChartPrice(price, currency, (high - low) / 5);
-      ctx.fillText(label, plot + 6, py + 4, width - plot - 8);
+      gridTicks.push({ py, label: formatChartPrice(price, currency, (high - low) / 5) });
     }
 
     strokeGrid(plot, 0, plot, bottom);
@@ -974,8 +971,13 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       ctx.restore();
     }
 
+    const occupiedYAxisYs: number[] = [];
+    const reserveYAxisY = (py: number) => {
+      if (Number.isFinite(py)) occupiedYAxisYs.push(py);
+    };
+
     // Overlay externo (S/R do Preditivo 2.0 + preço atual)
-    options.overlay?.({ ctx, width, height, bottom, plot, low, high, y });
+    options.overlay?.({ ctx, width, height, bottom, plot, low, high, y, reserveYAxisY });
 
     // Badges de hline no eixo Y
     if (hlineBadges.length) {
@@ -985,6 +987,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       ctx.textBaseline = "middle";
       for (const b of hlineBadges) {
         const by = clamp(b.py, 9, bottom - 9);
+        reserveYAxisY(by);
         ctx.fillStyle = b.color;
         ctx.fillRect(plot + 1, by - 8.5, width - plot - 1, 17);
         ctx.fillStyle = "#ffffff";
@@ -995,16 +998,30 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
 
     // Badge do preço da mira no eixo Y
     if (priceY != null && pointerPrice != null) {
+      const clampedCrossY = clamp(priceY, 9, bottom - 9);
+      reserveYAxisY(clampedCrossY);
       ctx.save();
       ctx.font = "600 11px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = accentColor;
-      ctx.fillRect(plot + 1, priceY - 9, width - plot - 1, 18);
+      ctx.fillRect(plot + 1, clampedCrossY - 9, width - plot - 1, 18);
       ctx.fillStyle = surfaceColor;
-      ctx.fillText(formatChartPrice(pointerPrice, currency, (high - low) / 5), (plot + width) / 2, priceY, width - plot - 5);
+      ctx.fillText(formatChartPrice(pointerPrice, currency, (high - low) / 5), (plot + width) / 2, clampedCrossY, width - plot - 5);
       ctx.restore();
     }
+
+    // Rótulos numéricos do eixo Y (omite ticks que colidem com badges ativos)
+    ctx.save();
+    ctx.font = "11.5px system-ui, sans-serif";
+    ctx.fillStyle = mutedColor;
+    ctx.textAlign = "start";
+    ctx.textBaseline = "alphabetic";
+    for (const tick of gridTicks) {
+      if (occupiedYAxisYs.some((occY) => Math.abs(occY - tick.py) < 16)) continue;
+      ctx.fillText(tick.label, plot + 6, tick.py + 4, width - plot - 8);
+    }
+    ctx.restore();
 
     // Readout OHLC
     const c = visible[activeIndex];
