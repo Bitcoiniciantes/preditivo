@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import {
   PERSONAL_PRICE_ALERTS_URL,
   alertCurrencyLabel,
@@ -85,7 +86,13 @@ export function TelegramPriceAlertBell() {
   const [busy, setBusy] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [anchorPos, setAnchorPos] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -103,18 +110,33 @@ export function TelegramPriceAlertBell() {
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
+
+    const updateAnchor = () => {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setAnchorPos({
+        top: Math.round(rect.bottom + 12),
+        left: Math.round(rect.left + rect.width / 2),
+      });
     };
+
+    updateAnchor();
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onPointerDown);
+
+    window.addEventListener("resize", updateAnchor);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener("resize", updateAnchor);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
@@ -204,9 +226,17 @@ export function TelegramPriceAlertBell() {
     }
   }
 
+  const backdropStyle = anchorPos
+    ? ({
+        "--tg-bell-top": `${anchorPos.top}px`,
+        "--tg-bell-left": `${anchorPos.left}px`,
+      } as CSSProperties)
+    : undefined;
+
   return (
-    <div className="tgBellWrap" ref={rootRef}>
+    <div className="tgBellWrap">
       <button
+        ref={buttonRef}
         type="button"
         className={`tgBellButton ${activeCount > 0 ? "armed" : ""}`}
         aria-label={
@@ -234,115 +264,131 @@ export function TelegramPriceAlertBell() {
         )}
       </button>
 
-      {open && (
-        <div className="tgBellPopover" role="dialog" aria-label="Alertas de preço no Telegram">
-          <div className="tgBellHead">
-            <div>
-              <span>ALERTAS TELEGRAM · 24/7</span>
-              <strong>Preço-alvo pessoal</strong>
-            </div>
-            <button
-              type="button"
-              className="tgBellClose"
-              onClick={() => setOpen(false)}
-              aria-label="Fechar"
+      {open && mounted &&
+        createPortal(
+          <div
+            className="tgBellBackdrop"
+            style={backdropStyle}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setOpen(false);
+            }}
+          >
+            <div
+              className="tgBellPopover"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Alertas de preço no Telegram"
+              onClick={(event) => event.stopPropagation()}
             >
-              ×
-            </button>
-          </div>
-
-          <form className="tgBellForm" onSubmit={handleArm}>
-            <div className="tgBellMarkets" role="radiogroup" aria-label="Mercado">
-              {MARKETS.map((item) => (
+              <div className="tgBellHead">
+                <div>
+                  <span>ALERTAS TELEGRAM · 24/7</span>
+                  <strong>Preço-alvo pessoal</strong>
+                </div>
                 <button
-                  key={item.id}
                   type="button"
-                  role="radio"
-                  aria-checked={market === item.id}
-                  className={market === item.id ? "active" : ""}
-                  onClick={() => {
-                    setMarket(item.id);
-                    setFeedback(null);
-                  }}
+                  className="tgBellClose"
+                  onClick={() => setOpen(false)}
+                  aria-label="Fechar"
                 >
-                  {item.label}
+                  ×
                 </button>
-              ))}
-            </div>
+              </div>
 
-            <label className="tgBellField">
-              <span>TICKER</span>
-              <input
-                type="text"
-                value={ticker}
-                onChange={(e) => setTicker(e.target.value.toUpperCase())}
-                placeholder={activeMarketMeta.placeholder}
-                autoCapitalize="characters"
-                spellCheck={false}
-                autoComplete="off"
-                disabled={busy}
-              />
-            </label>
-
-            <label className="tgBellField">
-              <span>PREÇO-ALVO ({alertCurrencyLabel(market)})</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
-                placeholder={market === "b3" ? "38,50" : market === "stock" ? "140.00" : "85000"}
-                autoComplete="off"
-                disabled={busy}
-              />
-            </label>
-
-            <div className="tgBellActions">
-              <button type="submit" className="tgBellSubmit" disabled={busy}>
-                {busy ? "Consultando..." : "Armar Alerta"}
-              </button>
-            </div>
-          </form>
-
-          {feedback && (
-            <p className={`tgBellFeedback ${feedback.kind}`} role="status">
-              {feedback.text}
-            </p>
-          )}
-
-          <div className="tgBellListSection">
-            <div className="tgBellListHead">
-              <span>ALERTAS ATIVOS</span>
-              <span className="tgBellListBadge">{activeCount}</span>
-            </div>
-            {activeCount === 0 ? (
-              <p className="tgBellEmpty">Nenhum alerta armado.</p>
-            ) : (
-              <ul className="tgBellList">
-                {activeAlerts.map((item) => (
-                  <li key={item.id} className="tgBellRow">
-                    <span className={`tgBellTag ${item.market}`}>{marketShortLabel(item.market)}</span>
-                    <b className="tgBellTicker">{item.ticker}</b>
-                    <span className={`tgBellTarget ${item.direction === "ABOVE" ? "up" : "down"}`}>
-                      {item.direction === "ABOVE" ? "≥" : "≤"} {formatAlertPrice(item.market, item.targetPrice)}
-                    </span>
+              <form className="tgBellForm" onSubmit={handleArm}>
+                <div className="tgBellMarkets" role="radiogroup" aria-label="Mercado">
+                  {MARKETS.map((item) => (
                     <button
+                      key={item.id}
                       type="button"
-                      className="tgBellRowDelete"
-                      onClick={() => handleDelete(item)}
-                      disabled={removingId === item.id}
-                      aria-label={`Remover alerta de ${item.ticker}`}
-                      title="Remover alerta"
+                      role="radio"
+                      aria-checked={market === item.id}
+                      className={market === item.id ? "active" : ""}
+                      onClick={() => {
+                        setMarket(item.id);
+                        setFeedback(null);
+                      }}
                     >
-                      ×
+                      {item.label}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-      )}
+                  ))}
+                </div>
+
+                <label className="tgBellField">
+                  <span>TICKER</span>
+                  <input
+                    type="text"
+                    value={ticker}
+                    onChange={(e) => setTicker(e.target.value.toUpperCase())}
+                    placeholder={activeMarketMeta.placeholder}
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    autoComplete="off"
+                    disabled={busy}
+                  />
+                </label>
+
+                <label className="tgBellField">
+                  <span>PREÇO-ALVO ({alertCurrencyLabel(market)})</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={targetInput}
+                    onChange={(e) => setTargetInput(e.target.value)}
+                    placeholder={market === "b3" ? "38,50" : market === "stock" ? "140.00" : "85000"}
+                    autoComplete="off"
+                    disabled={busy}
+                  />
+                </label>
+
+                <div className="tgBellActions">
+                  <button type="submit" className="tgBellSubmit" disabled={busy}>
+                    {busy ? "Consultando..." : "Armar Alerta"}
+                  </button>
+                </div>
+              </form>
+
+              {feedback && (
+                <p className={`tgBellFeedback ${feedback.kind}`} role="status">
+                  {feedback.text}
+                </p>
+              )}
+
+              <div className="tgBellListSection">
+                <div className="tgBellListHead">
+                  <span>ALERTAS ATIVOS</span>
+                  <span className="tgBellListBadge">{activeCount}</span>
+                </div>
+                {activeCount === 0 ? (
+                  <p className="tgBellEmpty">Nenhum alerta armado.</p>
+                ) : (
+                  <ul className="tgBellList">
+                    {activeAlerts.map((item) => (
+                      <li key={item.id} className="tgBellRow">
+                        <span className={`tgBellTag ${item.market}`}>{marketShortLabel(item.market)}</span>
+                        <b className="tgBellTicker">{item.ticker}</b>
+                        <span className={`tgBellTarget ${item.direction === "ABOVE" ? "up" : "down"}`}>
+                          {item.direction === "ABOVE" ? "≥" : "≤"} {formatAlertPrice(item.market, item.targetPrice)}
+                        </span>
+                        <button
+                          type="button"
+                          className="tgBellRowDelete"
+                          onClick={() => handleDelete(item)}
+                          disabled={removingId === item.id}
+                          aria-label={`Remover alerta de ${item.ticker}`}
+                          title="Remover alerta"
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

@@ -1571,13 +1571,14 @@ body.chartFullscreenLock {
 }
 
 /* ── TelegramPriceAlertBell (alerta pessoal 24/7 ao lado do MENU) ── */
-.tgBellWrap{position:relative;display:inline-flex;align-items:center;flex:0 0 auto;z-index:20}
+.tgBellWrap{position:relative;display:inline-flex;align-items:center;flex:0 0 auto}
 .tgBellButton{position:relative;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:999px;border:1px solid #354740;background:#14201c;color:#e9eee8;cursor:pointer;transition:border-color .18s ease,color .18s ease,background .18s ease,transform .18s ease}
 .tgBellButton:hover,.tgBellButton[aria-expanded="true"]{border-color:#54b85a;color:#ffffff;background:#1c2e27;transform:translateY(-1px)}
 .tgBellButton.armed{border-color:#f59e0b;color:#fbbf24;background:#2a200d}
 .tgBellCount{position:absolute;top:-3px;right:-4px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#54b85a;color:#07100c;font-size:10px;font-weight:900;line-height:17px;text-align:center;box-shadow:0 0 0 2px #09100e}
-.tgBellPopover{position:absolute;top:calc(100% + 12px);left:50%;transform:translateX(-50%);width:min(330px,calc(100vw - 24px));padding:14px;border:1px solid #2d3c36;border-radius:10px;background:rgba(12,16,14,0.97);box-shadow:0 20px 48px rgba(0,0,0,0.85);backdrop-filter:blur(8px);z-index:120}
-@media(max-width:850px){.tgBellPopover{position:fixed;top:116px;left:50%;transform:translateX(-50%)}}
+.tgBellBackdrop{position:fixed;inset:0;z-index:2000;background:rgba(4,8,10,0.48);touch-action:none}
+.tgBellPopover{position:fixed;top:var(--tg-bell-top,86px);left:clamp(177px,var(--tg-bell-left,50%),calc(100vw - 177px));transform:translateX(-50%);width:min(330px,calc(100vw - 24px));max-height:calc(100dvh - var(--tg-bell-top,86px) - 16px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:14px;border:1px solid #2d3c36;border-radius:10px;background:rgba(12,16,14,0.97);box-shadow:0 20px 48px rgba(0,0,0,0.85);backdrop-filter:blur(8px)}
+@media(max-width:850px){.tgBellBackdrop{display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,8,10,0.78);backdrop-filter:blur(4px)}.tgBellPopover{position:relative;top:auto;left:auto;transform:none;width:min(360px,100%);max-height:90dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}}
 .tgBellHead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid #22302b}
 .tgBellHead span{display:block;font-size:8px;letter-spacing:.16em;color:var(--lime);font-weight:800}
 .tgBellHead strong{display:block;font-size:13px;color:var(--paper);margin-top:3px}
