@@ -28,10 +28,30 @@ export type ChartDrawing = ChartRayDrawing | ChartHlineDrawing;
 export type ChartDrawMode = "ray" | "hline" | null;
 export type ChartScaleMode = "auto" | "manual";
 
+export type VisibleExtremesDirection = "up" | "down" | "flat";
+export type VisibleExtremesLabel = "Fundo-Topo" | "Topo-Fundo";
+
+export type VisibleExtremes = {
+  maxHigh: number;
+  minLow: number;
+  maxIdx: number;
+  minIdx: number;
+  direction: VisibleExtremesDirection;
+  pct: number;
+  label: VisibleExtremesLabel;
+};
+
 export type ChartWindowStats = {
   low: number;
   high: number;
   change: number | null;
+  maxHigh: number;
+  minLow: number;
+  maxIdx: number;
+  minIdx: number;
+  direction: VisibleExtremesDirection;
+  pct: number;
+  label: VisibleExtremesLabel;
 };
 
 export type ChartOverlayContext = {
@@ -149,20 +169,74 @@ export function formatChartPrice(price: number, currency: string, step = Infinit
 
 export const formatPrice = formatChartPrice;
 
-export function summarizeCandles(candles: ChartCandle[]): ChartWindowStats | null {
+// Resumo cronológico dos extremos de um slice visível: registra onde (índice)
+// ocorreram a maior máxima e a menor mínima para derivar a direção da janela.
+// Empate de extremo repetido mantém a primeira ocorrência (ordem cronológica).
+export function summarizeVisibleExtremes(candles: ChartCandle[]): VisibleExtremes | null {
   if (!candles.length) return null;
-  let low = Infinity;
-  let high = -Infinity;
-  for (const candle of candles) {
-    if (candle.low < low) low = candle.low;
-    if (candle.high > high) high = candle.high;
+  let maxHigh = -Infinity;
+  let minLow = Infinity;
+  let maxIdx = -1;
+  let minIdx = -1;
+  for (let i = 0; i < candles.length; i += 1) {
+    const candle = candles[i];
+    if (!Number.isFinite(candle.high) || !Number.isFinite(candle.low)) continue;
+    if (candle.high > maxHigh) {
+      maxHigh = candle.high;
+      maxIdx = i;
+    }
+    if (candle.low < minLow) {
+      minLow = candle.low;
+      minIdx = i;
+    }
   }
+  if (maxIdx < 0 || minIdx < 0) return null;
+
+  if (maxHigh === minLow) {
+    return { maxHigh, minLow, maxIdx, minIdx, direction: "flat", pct: 0, label: "Topo-Fundo" };
+  }
+  // minIdx === maxIdx (ex.: 1 único candle ou um candle dominante): desempate
+  // pelo corpo — fechamento >= abertura conta como alta, senão como queda.
+  const isUp =
+    minIdx < maxIdx || (minIdx === maxIdx && candles[minIdx].close >= candles[minIdx].open);
+  if (isUp) {
+    return {
+      maxHigh,
+      minLow,
+      maxIdx,
+      minIdx,
+      direction: "up",
+      pct: minLow > 0 ? ((maxHigh - minLow) / minLow) * 100 : 0,
+      label: "Fundo-Topo",
+    };
+  }
+  return {
+    maxHigh,
+    minLow,
+    maxIdx,
+    minIdx,
+    direction: "down",
+    pct: maxHigh > 0 ? ((minLow - maxHigh) / maxHigh) * 100 : 0,
+    label: "Topo-Fundo",
+  };
+}
+
+export function formatVisibleExtremesPct(direction: VisibleExtremesDirection, pct: number): string {
+  if (direction === "flat" || !Number.isFinite(pct)) return "0,00%";
+  const sign = direction === "up" ? "+" : "-";
+  return `${sign}${numberFormatter.format(Math.abs(pct))}%`;
+}
+
+export function summarizeCandles(candles: ChartCandle[]): ChartWindowStats | null {
+  const extremes = summarizeVisibleExtremes(candles);
+  if (!extremes) return null;
   const open = candles[0].open;
   const close = candles[candles.length - 1].close;
   return {
-    low,
-    high,
+    low: extremes.minLow,
+    high: extremes.maxHigh,
     change: open !== 0 ? ((close - open) / open) * 100 : null,
+    ...extremes,
   };
 }
 
@@ -410,7 +484,11 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
 
   function publishStats(stats: ChartWindowStats | null) {
     if (!options.onWindowStats) return;
-    const key = stats ? [currency, stats.low, stats.high, stats.change].join("|") : "";
+    // Deduplicação pela chave cronológica: durante pan/zoom o draw() roda a
+    // cada frame (rAF), mas só publica quando direção/extremos realmente mudam.
+    const key = stats
+      ? [currency, stats.direction, stats.pct, stats.maxHigh, stats.minLow].join("|")
+      : "";
     if (key === lastStatsKey) return;
     lastStatsKey = key;
     options.onWindowStats(stats, currency);

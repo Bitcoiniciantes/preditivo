@@ -978,6 +978,141 @@ footer{border-top:2px solid #344a40;background:#0d1512;box-shadow:inset 0 1px 0 
   -webkit-touch-callout: none;
 }
 
+/* Rodapé do gráfico: barra de timeframes + extremos cronológicos da janela visível */
+.chartV2Footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--grid);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chartV2FooterPeriods {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chartV2VisibleExtremes {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chartV2VisibleExtremesLabel {
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.chartV2VisibleExtremesPct {
+  font-size: 1.3em;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.chartV2VisibleExtremesPct.up {
+  color: var(--up);
+}
+
+.chartV2VisibleExtremesPct.down {
+  color: var(--down);
+}
+
+.chartV2VisibleExtremesPct.flat {
+  color: var(--muted);
+}
+
+.chartV2VisibleExtremesValues {
+  color: var(--chart-ink);
+  font-weight: 600;
+}
+
+/* ‹ › de ativos no rodapé: mesmo formato compacto dos botões da barra superior */
+.chartV2FooterNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin-left: 16px;
+}
+
+.chartV2FooterNavBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--grid);
+  border-radius: 5px;
+  background: var(--chart-surface);
+  color: var(--chart-ink);
+  font: 700 15px/1 system-ui, sans-serif;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.chartV2FooterNavBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chartV2FooterNavBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 700px) {
+  .chartV2Footer {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 5px 10px;
+    text-align: center;
+  }
+  .chartV2FooterPeriods {
+    justify-content: center;
+    max-width: 100%;
+  }
+  .chartV2VisibleExtremes {
+    justify-content: center;
+    max-width: 100%;
+    white-space: normal;
+  }
+  .chartV2FooterNav {
+    margin-left: 2px;
+  }
+  .chartV2FooterNavBtn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .chartV2Footer {
+    gap: 2px 10px;
+    padding-top: 2px;
+  }
+  .chartV2Footer .chartV2Chip {
+    min-height: 22px;
+  }
+}
+
 .chartV2CompactLeft,
 .chartV2SearchBtn,
 .chartV2MoreWrap {

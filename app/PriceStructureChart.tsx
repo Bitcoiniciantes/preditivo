@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatChartPrice,
+  formatVisibleExtremesPct,
   mountChartEngine,
   type ChartDrawMode,
   type ChartEngineInstance,
   type ChartOverlayContext,
   type ChartReadout,
   type ChartScaleMode,
+  type ChartWindowStats,
 } from "../lib/chart-engine";
+import { neighboringAsset } from "../lib/asset-navigation";
 import { displayAsset } from "../lib/config";
 import type { ChartMarket } from "../lib/market-search";
 import {
@@ -88,6 +91,10 @@ export default function PriceStructureChart({
   const [drawMode, setDrawMode] = useState<ChartDrawMode>(null);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [readout, setReadout] = useState<ChartReadout | null>(null);
+  const [visibleStats, setVisibleStats] = useState<{ stats: ChartWindowStats | null; currency: string }>({
+    stats: null,
+    currency,
+  });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("ready");
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -118,6 +125,43 @@ export default function PriceStructureChart({
   const markerAssetRef = useRef(markerAsset);
   const prevContextRef = useRef<{ assetKey: string; period: string } | null>(null);
   const bodyScrollLockRef = useRef<{ scrollY: number; active: boolean }>({ scrollY: 0, active: false });
+
+  // Extremos cronológicos da janela visível (Topo-Fundo / Fundo-Topo): o motor
+  // publica a cada draw(); aqui coalescemos em 1 frame (rAF) e deduplicamos pela
+  // chave (direction, pct, maxHigh, minLow) para não re-renderizar no pan/zoom.
+  const visibleStatsKeyRef = useRef("");
+  const visibleStatsRafRef = useRef<number | null>(null);
+  const visibleStatsPendingRef = useRef<{ stats: ChartWindowStats | null; currency: string; key: string } | null>(
+    null,
+  );
+  const handleWindowStats = useCallback((stats: ChartWindowStats | null, statsCurrency: string) => {
+    const key = stats
+      ? [statsCurrency, stats.direction, stats.pct, stats.maxHigh, stats.minLow].join("|")
+      : `${statsCurrency}|`;
+    visibleStatsPendingRef.current = { stats, currency: statsCurrency, key };
+    if (visibleStatsRafRef.current != null) return;
+    visibleStatsRafRef.current = window.requestAnimationFrame(() => {
+      visibleStatsRafRef.current = null;
+      const pending = visibleStatsPendingRef.current;
+      if (!pending || pending.key === visibleStatsKeyRef.current) return;
+      visibleStatsKeyRef.current = pending.key;
+      setVisibleStats({ stats: pending.stats, currency: pending.currency });
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (visibleStatsRafRef.current != null) window.cancelAnimationFrame(visibleStatsRafRef.current);
+      visibleStatsRafRef.current = null;
+    };
+  }, []);
+
+  // Troca de ativo/timeframe zera o indicador até o motor publicar a nova janela.
+  useEffect(() => {
+    visibleStatsKeyRef.current = "";
+    visibleStatsPendingRef.current = null;
+    setVisibleStats({ stats: null, currency });
+  }, [markerAsset, period]);
 
   useEffect(() => {
     overlayDataRef.current = { support, resistance, currentPrice, currency, theme };
@@ -286,6 +330,7 @@ export default function PriceStructureChart({
       compact: true,
       nonNegative: true,
       overlay: drawOverlay,
+      onWindowStats: handleWindowStats,
       onReadoutChange: setReadout,
       onScaleChange: setScale,
       onDrawModeChange: setDrawMode,
@@ -303,7 +348,7 @@ export default function PriceStructureChart({
         engineRef.current = null;
       }
     };
-  }, []);
+  }, [handleWindowStats]);
 
   // Atualização imperativa de candles (reseta viewport APENAS quando ativo ou período muda)
   useEffect(() => {
@@ -540,17 +585,20 @@ export default function PriceStructureChart({
     }
   };
 
+  // ‹/› (barra superior em tela cheia e rodapé): seleciona o ativo vizinho na
+  // lista de chips, com wrap-around; fora da lista, › = primeiro e ‹ = último.
   const stepAsset = (delta: number) => {
     if (!assets.length || !onSelectAsset) return;
-    const currentIdx = assets.indexOf(ticker || asset);
-    const nextIdx =
-      currentIdx < 0
-        ? delta > 0
-          ? 0
-          : assets.length - 1
-        : (currentIdx + delta + assets.length) % assets.length;
-    onSelectAsset(assets[nextIdx]);
+    const next = neighboringAsset(assets, ticker || asset, delta);
+    if (next) onSelectAsset(next);
   };
+
+  // Ao trocar de ativo, rola suavemente a lista de chips (tela cheia) para o
+  // chip ativo ficar visível no viewport horizontal da barra.
+  useEffect(() => {
+    const chip = containerRef.current?.querySelector<HTMLElement>(".chartV2FsAssetList .chartV2Chip.active");
+    chip?.scrollIntoView?.({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [markerAsset]);
 
   const handleFullscreenSearch = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -588,6 +636,17 @@ export default function PriceStructureChart({
   const fsStatusMessage = searchFeedback || errorMessage;
   const watermarkLabel = assetName ? `${asset} · ${assetName}` : asset;
   const hasCandles = candles.length >= 2;
+  const visibleDirection = visibleStats.stats?.direction ?? "flat";
+  const visibleLabel = visibleStats.stats?.label ?? "Topo-Fundo";
+  const visiblePctText = visibleStats.stats
+    ? formatVisibleExtremesPct(visibleStats.stats.direction, visibleStats.stats.pct)
+    : "0,00%";
+  const visibleMaxText = visibleStats.stats
+    ? formatChartPrice(visibleStats.stats.maxHigh, visibleStats.currency)
+    : "—";
+  const visibleMinText = visibleStats.stats
+    ? formatChartPrice(visibleStats.stats.minLow, visibleStats.currency)
+    : "—";
 
   return (
     <div
@@ -1023,6 +1082,57 @@ export default function PriceStructureChart({
         {!hasCandles && (
           <div className="chartV2EmptyOverlay">
             <span>{loading ? "Carregando candles reais…" : "Histórico insuficiente para desenhar o gráfico"}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="chartV2Footer">
+        {periods.length > 0 && onChangePeriod && (
+          <div className="chartV2FooterPeriods" role="group" aria-label="Timeframe">
+            {periods.map((p) => (
+              <button
+                key={`footer-period-${p}`}
+                type="button"
+                className={`chartV2Chip ${period === p ? "active" : ""}`}
+                aria-pressed={period === p}
+                onClick={() => onChangePeriod(p)}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        )}
+        <div
+          className="chartV2VisibleExtremes"
+          role="status"
+          aria-label={`${visibleLabel}: ${visiblePctText} · Máxima ${visibleMaxText} · Mínima ${visibleMinText}`}
+        >
+          <span className="chartV2VisibleExtremesLabel">{visibleLabel}:</span>
+          <span className={`chartV2VisibleExtremesPct ${visibleDirection}`}>{visiblePctText}</span>
+          <span className="chartV2VisibleExtremesValues">
+            · ↑ {visibleMaxText} ↓ {visibleMinText}
+          </span>
+        </div>
+        {assets.length > 0 && onSelectAsset && (
+          <div className="chartV2FooterNav" role="group" aria-label="Navegar entre ativos">
+            <button
+              type="button"
+              className="chartV2FooterNavBtn"
+              onClick={() => stepAsset(-1)}
+              aria-label="Ativo anterior"
+              title="Ativo anterior"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="chartV2FooterNavBtn"
+              onClick={() => stepAsset(1)}
+              aria-label="Próximo ativo"
+              title="Próximo ativo"
+            >
+              ›
+            </button>
           </div>
         )}
       </div>
