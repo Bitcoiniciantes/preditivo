@@ -1239,6 +1239,10 @@ body.chartFullscreenLock {
   gap: 4px;
 }
 
+.chartV2VolToggle {
+  flex: 0 0 auto;
+}
+
 .chartV2Chip {
   flex: 0 0 auto;
   min-height: 26px;

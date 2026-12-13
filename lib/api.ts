@@ -85,7 +85,29 @@ function parseCandles(body: unknown): Candle[] {
     const values = row.slice(0, 6).map(Number);
     if (!values.every(Number.isFinite)) return [];
     const [time, open, high, low, close, volume] = values;
-    const takerBuyVolume = Number(row[9]);
+    const rawTakerBuy = Number.parseFloat(String(row[9]));
+    const hasRealFlow =
+      Number.isFinite(volume) &&
+      volume > 0 &&
+      Number.isFinite(rawTakerBuy) &&
+      rawTakerBuy >= 0;
+    const buyVolume = hasRealFlow ? Math.min(volume, rawTakerBuy) : undefined;
+    const sellVolume = hasRealFlow && buyVolume !== undefined ? Math.max(0, volume - buyVolume) : undefined;
+
+    const rawQuoteVol = Number.parseFloat(String(row[7]));
+    const rawBuyQuote = Number.parseFloat(String(row[10]));
+    const hasRealQuoteFlow =
+      Number.isFinite(rawQuoteVol) &&
+      rawQuoteVol > 0 &&
+      Number.isFinite(rawBuyQuote) &&
+      rawBuyQuote >= 0;
+    const quoteVolume = hasRealQuoteFlow ? rawQuoteVol : undefined;
+    const buyQuoteVolume = hasRealQuoteFlow ? Math.min(rawQuoteVol, rawBuyQuote) : undefined;
+    const sellQuoteVolume =
+      hasRealQuoteFlow && buyQuoteVolume !== undefined
+        ? Math.max(0, rawQuoteVol - buyQuoteVolume)
+        : undefined;
+
     return [{
       time,
       open,
@@ -93,7 +115,11 @@ function parseCandles(body: unknown): Candle[] {
       low,
       close,
       volume,
-      ...(Number.isFinite(takerBuyVolume) ? { takerBuyVolume } : {}),
+      ...(Number.isFinite(rawTakerBuy) ? { takerBuyVolume: rawTakerBuy } : {}),
+      ...(buyVolume !== undefined && sellVolume !== undefined ? { buyVolume, sellVolume } : {}),
+      ...(quoteVolume !== undefined && buyQuoteVolume !== undefined && sellQuoteVolume !== undefined
+        ? { quoteVolume, buyQuoteVolume, sellQuoteVolume }
+        : {}),
     }];
   });
 

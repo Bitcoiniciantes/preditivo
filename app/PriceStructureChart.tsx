@@ -21,6 +21,7 @@ import {
   type SyncStatus,
 } from "../lib/markers-sync";
 import type { Candle } from "../lib/types";
+import { hasRealBuySellVolume } from "../lib/volume-flow";
 import { useGlobalAlerts } from "./GlobalAlertContext";
 
 type Props = {
@@ -96,6 +97,7 @@ export default function PriceStructureChart({
     currency,
   });
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showFsVolume, setShowFsVolume] = useState(true);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("ready");
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [searchMarket, setSearchMarket] = useState<ChartMarket>(market);
@@ -350,6 +352,9 @@ export default function PriceStructureChart({
     };
   }, [handleWindowStats]);
 
+  const isEligibleCrypto = hasRealBuySellVolume(candles, ticker || asset, market);
+  const showVolumePanel = isFullscreen && isEligibleCrypto && showFsVolume;
+
   // Atualização imperativa de candles (reseta viewport APENAS quando ativo ou período muda)
   useEffect(() => {
     const engine = engineRef.current;
@@ -357,8 +362,8 @@ export default function PriceStructureChart({
     const prev = prevContextRef.current;
     const contextChanged = !prev || prev.assetKey !== markerAsset || prev.period !== period;
     prevContextRef.current = { assetKey: markerAsset, period };
-    engine.update({ candles, currency, nonNegative: true }, contextChanged);
-  }, [candles, currency, markerAsset, period]);
+    engine.update({ candles, currency, nonNegative: true, showVolume: showVolumePanel }, contextChanged);
+  }, [candles, currency, markerAsset, period, showVolumePanel]);
 
   // Carga local + sync remoto V2 por ativo (sem timeframe) + polling discreto
   useEffect(() => {
@@ -846,6 +851,20 @@ export default function PriceStructureChart({
                   <span>Manual</span>
                   <small>{scale === "manual" ? "Ativo" : "Auto"}</small>
                 </button>
+                {isFullscreen && isEligibleCrypto && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`chartV2MoreItem ${showFsVolume ? "active" : ""}`}
+                    onClick={() => {
+                      setShowFsVolume((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span>Vol C/V</span>
+                    <small>{showFsVolume ? "Ativo" : "Oculto"}</small>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1040,6 +1059,18 @@ export default function PriceStructureChart({
                 </button>
               ))}
             </div>
+          )}
+
+          {isEligibleCrypto && (
+            <button
+              type="button"
+              className={`chartV2Chip chartV2VolToggle ${showFsVolume ? "active" : ""}`}
+              aria-pressed={showFsVolume}
+              onClick={() => setShowFsVolume((v) => !v)}
+              title="Alternar subpainel de Volume de Compras e Vendas"
+            >
+              Vol C/V
+            </button>
           )}
         </div>
       )}

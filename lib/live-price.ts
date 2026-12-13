@@ -83,3 +83,48 @@ export function subscribeLivePrice(asset: string, callbacks: LivePriceCallbacks)
     socket?.close();
   };
 }
+
+export function liveKlineStreamUrl(asset: string, interval: string) {
+  const symbol = asset.trim().toLowerCase();
+  const cleanInterval = interval.trim();
+  if (!/^[a-z0-9]{2,20}$/.test(symbol)) throw new Error("Símbolo inválido para stream de kline");
+  if (!/^[0-9]+[mhdwM]$/.test(cleanInterval)) throw new Error("Intervalo inválido para stream de kline");
+  return `wss://data-stream.binance.vision/ws/${symbol}usdt@kline_${cleanInterval}`;
+}
+
+export function subscribeLiveKline(
+  asset: string,
+  interval: string,
+  onMessage: (payload: unknown) => void,
+) {
+  let socket: WebSocket | null = null;
+  let reconnectTimer: number | null = null;
+  let stopped = false;
+  let retries = 0;
+  const url = liveKlineStreamUrl(asset, interval);
+
+  const connect = () => {
+    if (stopped) return;
+    socket = new WebSocket(url);
+    socket.addEventListener("open", () => {
+      retries = 0;
+    });
+    socket.addEventListener("message", (event) => {
+      onMessage(event.data);
+    });
+    socket.addEventListener("error", () => socket?.close());
+    socket.addEventListener("close", () => {
+      if (stopped) return;
+      retries += 1;
+      const delay = Math.min(1_000 * 2 ** Math.min(retries - 1, 4), 15_000);
+      reconnectTimer = window.setTimeout(connect, delay);
+    });
+  };
+
+  connect();
+  return () => {
+    stopped = true;
+    if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+    socket?.close();
+  };
+}

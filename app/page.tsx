@@ -19,7 +19,8 @@ import { analyze, avg, scoreDistanceLabel, scoreLabel } from "../lib/analysis";
 import { buildConfluence } from "../lib/confluence";
 import { fetchBitcoinNupl, fetchLiveStockMarket, fetchMarket, fetchMultiRsi } from "../lib/api";
 import { mapSettledWithConcurrency } from "../lib/concurrency";
-import { subscribeLivePrice, type LivePriceStatus } from "../lib/live-price";
+import { subscribeLiveKline, subscribeLivePrice, type LivePriceStatus } from "../lib/live-price";
+import { applyKlineToCandles, mergeLivePriceIntoCandles } from "../lib/volume-flow";
 import {
   cleanHeaderAsset,
   currencyForAsset,
@@ -33,7 +34,7 @@ import {
   resolvePeriodForMarket,
   type ChartMarket,
 } from "../lib/market-search";
-import { defaults, displayAsset, marketSymbols, rsiLabelByPeriod, staticAssets } from "../lib/config";
+import { defaults, displayAsset, intervals, marketSymbols, rsiLabelByPeriod, staticAssets } from "../lib/config";
 import type { BiasItem, MarketData, MultiRsi, NuplReading, Signal } from "../lib/types";
 
 const periodOptions = ["15M", "1H", "4H", "1D", "1S", "1M"];
@@ -70,6 +71,7 @@ export function Termometro(){
  const isYahooSource=Boolean(staticAssets[ticker])||isB3Asset(ticker)||selectedMarketHint==="STOCKS"||selectedMarketHint==="B3"||(market?.asset===ticker&&market.source==="Yahoo Finance");
  const liveEligible=!isYahooSource&&market?.asset===ticker&&market.source==="Binance Public Market Data"&&isBinanceStreamTicker(ticker);
  useEffect(()=>{setLiveQuote(null);if(!liveEligible){setLiveStatus("off");return}return subscribeLivePrice(ticker,{onStatus:setLiveStatus,onPrice:tick=>setLiveQuote({asset:ticker,price:tick.price,updatedAt:Date.now()})})},[ticker,liveEligible]);
+ useEffect(()=>{if(!liveEligible)return;const interval=intervals[period]||"1d";return subscribeLiveKline(ticker,interval,payload=>{setMarket(prev=>{if(!prev||prev.asset!==ticker||prev.period!==period)return prev;return{...prev,candles:applyKlineToCandles(prev.candles,payload)}})})},[ticker,period,liveEligible]);
  useEffect(()=>{let active=true;async function load(){try{const data=await fetchBitcoinNupl();if(active)setNupl(data)}catch{if(active)setNupl(null)}}load();const timer=window.setInterval(load,600000);return()=>{active=false;window.clearInterval(timer)}},[]);
  const [previousReading,setPreviousReading]=useState<{period:string;score:number}|null>(null);
  const loadMarket=(asset:string,targetPeriod:string,signal?:AbortSignal,marketHint?:ChartMarket|null)=>{if(staticAssets[asset])return fetchMarket(asset,targetPeriod,signal);if(marketHint==="B3"||isB3Asset(asset)||marketHint==="STOCKS")return fetchLiveStockMarket(asset,targetPeriod,signal);if(marketHint==="CRIPTO")return fetchMarket(asset,targetPeriod,signal);return fetchMarket(asset,targetPeriod,signal).catch(()=>fetchLiveStockMarket(asset,targetPeriod,signal))};
@@ -103,7 +105,7 @@ export function Termometro(){
  const livePrice=liveQuote?.asset===ticker?liveQuote.price:undefined;
  const currentPrice=livePrice??market?.candles.at(-1)?.close;
  const change24h=currentPrice&&price24hReference?.asset===ticker&&price24hReference.price>0?(currentPrice/price24hReference.price-1)*100:null;
- const chartCandles=useMemo(()=>{if(!market||!livePrice||isYahooSource)return market?.candles??[];const candles=[...market.candles],last=candles.at(-1);if(!last)return candles;candles[candles.length-1]={...last,close:livePrice,high:Math.max(last.high,livePrice),low:Math.min(last.low,livePrice)};return candles},[market,livePrice,isYahooSource]);
+ const chartCandles=useMemo(()=>{if(!market||!livePrice||isYahooSource)return market?.candles??[];return mergeLivePriceIntoCandles(market.candles,livePrice)},[market,livePrice,isYahooSource]);
  const recent=market?.candles.slice(-21,-1)??[],resistance=recent.length?Math.max(...recent.map(x=>x.high)):0,support=recent.length?Math.min(...recent.map(x=>x.low)):0;
  const tr=market?.candles.slice(-15).map((x,i,a)=>i?Math.max(x.high-x.low,Math.abs(x.high-a[i-1].close),Math.abs(x.low-a[i-1].close)):x.high-x.low)??[];
  const atrAbs=tr.length?avg(tr.slice(-14)):0,entry=resistance?resistance*1.002:0,stop=entry&&atrAbs?entry-atrAbs*1.5:0,target=entry&&stop?entry+(entry-stop)*2.5:0;

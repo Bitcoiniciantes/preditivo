@@ -1,3 +1,9 @@
+import {
+  computeQuoteVolumeSma,
+  formatCompactUsdVolumePtBr,
+  hasValidQuoteBuySellVolume,
+} from "./volume-flow.ts";
+
 export type ChartCandle = {
   time: number;
   open: number;
@@ -5,6 +11,11 @@ export type ChartCandle = {
   low: number;
   close: number;
   volume?: number;
+  buyVolume?: number;
+  sellVolume?: number;
+  quoteVolume?: number;
+  buyQuoteVolume?: number;
+  sellQuoteVolume?: number;
 };
 
 export type ChartRayDrawing = {
@@ -85,6 +96,7 @@ export type ChartEngineOptions = {
   axisWidth?: number;
   compact?: boolean;
   nonNegative?: boolean;
+  showVolume?: boolean;
   navigationEnabled?: () => boolean;
   overlay?: (context: ChartOverlayContext) => void;
   onWindowStats?: (stats: ChartWindowStats | null, currency: string) => void;
@@ -99,7 +111,67 @@ export type ChartUpdatePayload = {
   candles: ChartCandle[];
   currency?: string;
   nonNegative?: boolean;
+  showVolume?: boolean;
 };
+
+export type ChartLayout = {
+  xAxisHeight: number;
+  usableBottom: number;
+  priceTop: number;
+  priceBottom: number;
+  priceHeight: number;
+  gap: number;
+  volumeTop: number;
+  volumeBottom: number;
+  volumeHeight: number;
+};
+
+export function computeChartLayout(height: number, showVolume: boolean): ChartLayout {
+  const xAxisHeight = 30;
+  const usableBottom = Math.max(28, height - xAxisHeight);
+  if (!showVolume) {
+    return {
+      xAxisHeight,
+      usableBottom,
+      priceTop: 0,
+      priceBottom: usableBottom,
+      priceHeight: usableBottom,
+      gap: 0,
+      volumeTop: usableBottom,
+      volumeBottom: usableBottom,
+      volumeHeight: 0,
+    };
+  }
+  const gap = 6;
+  const desiredVolumeHeight = Math.max(68, Math.round(usableBottom * 0.22));
+  const maxVolumeHeight = Math.max(0, usableBottom - 80 - gap);
+  const volumeHeight = Math.min(desiredVolumeHeight, maxVolumeHeight);
+  if (volumeHeight < 48) {
+    return {
+      xAxisHeight,
+      usableBottom,
+      priceTop: 0,
+      priceBottom: usableBottom,
+      priceHeight: usableBottom,
+      gap: 0,
+      volumeTop: usableBottom,
+      volumeBottom: usableBottom,
+      volumeHeight: 0,
+    };
+  }
+  const priceBottom = usableBottom - gap - volumeHeight;
+  return {
+    xAxisHeight,
+    usableBottom,
+    priceTop: 0,
+    priceBottom,
+    priceHeight: priceBottom,
+    gap,
+    volumeTop: priceBottom + gap,
+    volumeBottom: usableBottom,
+    volumeHeight,
+  };
+}
 
 export type ChartEngineInstance = {
   append: (candle: ChartCandle) => void;
@@ -432,6 +504,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
 
   let currency = options.currency;
   let nonNegative = options.nonNegative === true;
+  let showVolume = options.showVolume === true;
   const compact = options.compact === true;
   const navigationEnabled = options.navigationEnabled ?? (() => true);
   const view = new Viewport(options.kind ?? "crypto", canvas.clientWidth || 800, sanitizeCandles(options.candles), options.limit);
@@ -442,6 +515,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
   let plot = 0;
   let dataWidth = 0;
   let bottom = 0;
+  let layout: ChartLayout = computeChartLayout(0, showVolume);
   let currentRange: [number, number] | null = null;
   let gesture: ActiveGesture | null = null;
   let hover: Point | null = null;
@@ -556,15 +630,17 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
   }
 
   function priceToY(p: number): number {
-    if (!currentRange || !bottom) return NaN;
+    if (!currentRange || !layout.priceHeight) return NaN;
     const [low, high] = currentRange;
-    return bottom - 8 - ((p - low) / (high - low)) * (bottom - 24);
+    const innerH = Math.max(1, layout.priceHeight - 24);
+    return layout.priceBottom - 8 - ((p - low) / (high - low)) * innerH;
   }
 
   function yToPrice(py: number): number {
-    if (!currentRange || !bottom) return NaN;
+    if (!currentRange || !layout.priceHeight) return NaN;
     const [low, high] = currentRange;
-    const val = low + ((high - low) * (bottom - 8 - py)) / (bottom - 24);
+    const innerH = Math.max(1, layout.priceHeight - 24);
+    const val = low + ((high - low) * (layout.priceBottom - 8 - py)) / innerH;
     return nonNegative ? Math.max(0, val) : val;
   }
 
@@ -600,15 +676,26 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     return false;
   }
 
-  const isInPlot = (p: Point | null): p is Point => Boolean(p && p.x >= 0 && p.x < plot && p.y >= 0 && p.y < bottom);
-  const withinPlot = (p: Point): Point => ({ x: clamp(p.x, 0, dataWidth), y: clamp(p.y, 0, bottom - 1) });
+  const isInPlot = (p: Point | null): p is Point =>
+    Boolean(p && p.x >= 0 && p.x < plot && p.y >= layout.priceTop && p.y < layout.priceBottom);
+  const isInAnyPlot = (p: Point | null): p is Point =>
+    Boolean(p && p.x >= 0 && p.x < plot && p.y >= layout.priceTop && p.y < layout.volumeBottom);
+  const withinPlot = (p: Point): Point => ({
+    x: clamp(p.x, 0, dataWidth),
+    y: clamp(p.y, layout.priceTop, layout.priceBottom - 1),
+  });
+  const withinAnyPlot = (p: Point): Point => ({
+    x: clamp(p.x, 0, dataWidth),
+    y: clamp(p.y, layout.priceTop, Math.max(layout.priceTop, layout.volumeBottom - 1)),
+  });
   const candleOffset = () => Math.round(view.start) - view.start;
   const candleIndex = (px: number, count: number) => clamp(Math.floor((px / dataWidth) * view.slots - candleOffset()), 0, count - 1);
 
   function priceAt(py: number): number {
     if (!currentRange) return 0;
     const [low, high] = currentRange;
-    return low + (high - low) * clamp((bottom - 8 - py) / (bottom - 24), 0, 1);
+    const innerH = Math.max(1, layout.priceHeight - 24);
+    return low + (high - low) * clamp((layout.priceBottom - 8 - py) / innerH, 0, 1);
   }
 
   function hitTestDrawing(p: Point | null): DrawingHit | null {
@@ -701,7 +788,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     if (!p || !gesture) return;
     clearInspect();
     gesture.inspecting = true;
-    touchProbe = withinPlot(p);
+    touchProbe = withinAnyPlot(p);
     gesture.inspectedTime = probeCandleTime();
   }
 
@@ -741,7 +828,9 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     ctx.clearRect(0, 0, width, height);
 
     plot = Math.max(1, width - (options.axisWidth ?? (width < 600 ? 76 : 90)));
-    bottom = Math.max(28, height - 30);
+    layout = computeChartLayout(height, showVolume);
+    bottom = layout.priceBottom;
+    const usableBottom = layout.usableBottom;
 
     const visible = view.visible;
     const stats = summarizeCandles(visible);
@@ -769,7 +858,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     const multiYear = span >= 3 * 365 * day;
     const dateFmt = multiYear ? yearFormatter : dateFormatter;
 
-    const y = (value: number) => bottom - 8 - ((value - low) / (high - low)) * (bottom - 24);
+    const y = (value: number) => priceToY(value);
     dataWidth = plot - Math.min(16, plot * 0.04);
     const step = dataWidth / view.slots;
     const x = (i: number) => (i + 0.5 + candleOffset()) * step;
@@ -812,8 +901,8 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       gridTicks.push({ py, label: formatChartPrice(price, currency, (high - low) / 5) });
     }
 
-    strokeGrid(plot, 0, plot, bottom);
-    strokeGrid(0, bottom, width, bottom);
+    strokeGrid(plot, 0, plot, usableBottom);
+    strokeGrid(0, usableBottom, width, usableBottom);
 
     // Eixo X (datas)
     const tickLabels = new Map<number, { label: string; bold: boolean }>();
@@ -870,7 +959,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     for (const [index, tick] of tickLabels) {
       ctx.font = tick.bold ? "600 11.5px system-ui, sans-serif" : "11.5px system-ui, sans-serif";
       ctx.fillStyle = tick.bold ? inkColor : mutedColor;
-      ctx.fillText(tick.label, Math.max(20, Math.min(dataWidth - 20, x(index))), bottom + 19);
+      ctx.fillText(tick.label, Math.max(20, Math.min(dataWidth - 20, x(index))), usableBottom + 19);
     }
 
     ctx.font = "11.5px system-ui, sans-serif";
@@ -1024,14 +1113,16 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       // Mira (crosshair)
       const pinnedIndex = selected ? visible.findIndex((candle) => candle.time === selected!.time) : -1;
       const pointer = touchProbe || hover;
-      const inside = isInPlot(pointer);
+      const insidePrice = isInPlot(pointer);
+      const insideVolume = !insidePrice && layout.volumeHeight > 0 && isInAnyPlot(pointer);
+      const insideAny = insidePrice || insideVolume;
       const usePinned = !touchProbe && pinnedIndex >= 0;
       isPinned = usePinned;
-      activeIndex = usePinned ? pinnedIndex : inside ? candleIndex(pointer.x, visible.length) : visible.length - 1;
-      pointerPrice = usePinned ? selected!.price : inside ? priceAt(pointer.y) : null;
+      activeIndex = usePinned ? pinnedIndex : insideAny ? candleIndex(pointer.x, visible.length) : visible.length - 1;
+      pointerPrice = usePinned ? selected!.price : insidePrice ? priceAt(pointer.y) : null;
       priceY = pointerPrice != null && pointerPrice >= low && pointerPrice <= high ? y(pointerPrice) : null;
 
-      if (usePinned || inside) {
+      if (usePinned || insideAny) {
         ctx.setLineDash([4, 4]);
         if (touchProbe && visualPulseTimer != null) {
           ctx.setLineDash([]);
@@ -1100,6 +1191,224 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       ctx.fillText(tick.label, plot + 6, tick.py + 4, width - plot - 8);
     }
     ctx.restore();
+
+    // Subpainel de Volume Financeiro (USDT) de Compras e Vendas + MA 20 (somente quando ativo e com altura útil)
+    if (layout.volumeHeight > 0) {
+      const dividerY = layout.priceBottom + Math.floor(layout.gap / 2);
+      strokeGrid(0, dividerY, width, dividerY);
+
+      const ma20Series = computeQuoteVolumeSma(view.candles, 20);
+      const visibleStartIdx = Math.max(0, Math.round(view.start));
+
+      let maxQuoteVol = 0;
+      for (let i = 0; i < visible.length; i += 1) {
+        const candle = visible[i];
+        if (hasValidQuoteBuySellVolume(candle) && candle.quoteVolume! > maxQuoteVol) {
+          maxQuoteVol = candle.quoteVolume!;
+        }
+        const maVal = ma20Series[visibleStartIdx + i];
+        if (typeof maVal === "number" && Number.isFinite(maVal) && maVal > maxQuoteVol) {
+          maxQuoteVol = maVal;
+        }
+      }
+
+      const volPlotTop = layout.volumeTop + 18;
+      const volPlotBottom = layout.volumeBottom - 2;
+      const volPlotHeight = Math.max(10, volPlotBottom - volPlotTop);
+      const isLightTheme = panel.getAttribute("data-chart-theme") === "light";
+      const buyBarColor = isLightTheme ? "rgba(0, 143, 90, 0.72)" : "rgba(38, 166, 154, 0.78)";
+      const sellBarColor = isLightTheme ? "rgba(217, 43, 75, 0.72)" : "rgba(184, 82, 61, 0.82)";
+      const buyBarActiveColor = isLightTheme ? "rgba(0, 143, 90, 0.94)" : "rgba(46, 232, 194, 0.94)";
+      const sellBarActiveColor = isLightTheme ? "rgba(217, 43, 75, 0.94)" : "rgba(239, 83, 80, 0.94)";
+      const buyHudColor = isLightTheme ? "#008f5a" : "#2ee8c2";
+      const sellHudColor = isLightTheme ? "#d92b4b" : "#ff6b6b";
+      const ma20LineColor = isLightTheme ? "rgba(217, 119, 6, 0.85)" : "rgba(250, 204, 21, 0.78)";
+      const flushAlertColor = isLightTheme ? "#d97706" : "#fbbf24";
+
+      const pointerPos = touchProbe || hover;
+      const hasCrosshair =
+        (selected && visible.some((candle) => candle.time === selected!.time)) ||
+        isInAnyPlot(pointerPos);
+
+      if (maxQuoteVol > 0) {
+        const midVol = maxQuoteVol * 0.5;
+        const midY = volPlotBottom - volPlotHeight * 0.5;
+
+        ctx.save();
+        ctx.globalAlpha = 0.4;
+        ctx.setLineDash([4, 4]);
+        strokeLine(0, midY, plot, midY, gridColor);
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // Rótulos compactos no eixo Y direito (máximo e 50% em $)
+        ctx.save();
+        ctx.font = "10px system-ui, sans-serif";
+        ctx.fillStyle = mutedColor;
+        ctx.textAlign = "start";
+        ctx.textBaseline = "middle";
+        ctx.fillText(formatCompactUsdVolumePtBr(maxQuoteVol), plot + 6, volPlotTop + 2, width - plot - 8);
+        ctx.fillText(formatCompactUsdVolumePtBr(midVol), plot + 6, midY, width - plot - 8);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, layout.volumeTop, plot, layout.volumeHeight);
+        ctx.clip();
+
+        const barWidth = Math.max(1, Math.min(10, step * 0.68));
+        visible.forEach((candle, i) => {
+          if (!hasValidQuoteBuySellVolume(candle)) return;
+          const totalQuote = candle.quoteVolume!;
+          const totalH = (totalQuote / maxQuoteVol) * volPlotHeight;
+          if (!(totalH > 0)) return;
+          const isBuyWinner = candle.buyQuoteVolume! >= candle.sellQuoteVolume!;
+          const isFocusedBar = hasCrosshair && i === activeIndex;
+          const bx = x(i) - barWidth / 2;
+
+          ctx.fillStyle = isBuyWinner
+            ? isFocusedBar
+              ? buyBarActiveColor
+              : buyBarColor
+            : isFocusedBar
+              ? sellBarActiveColor
+              : sellBarColor;
+          ctx.fillRect(bx, volPlotBottom - totalH, barWidth, totalH);
+        });
+
+        // Linha MA 20 sobre as barras (referência de flush financeiro)
+        ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = ma20LineColor;
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([]);
+        let maStarted = false;
+        for (let i = 0; i < visible.length; i += 1) {
+          const maVal = ma20Series[visibleStartIdx + i];
+          if (typeof maVal !== "number" || !Number.isFinite(maVal) || maVal <= 0) {
+            maStarted = false;
+            continue;
+          }
+          const mx = x(i);
+          const my = volPlotBottom - (maVal / maxQuoteVol) * volPlotHeight;
+          if (!maStarted) {
+            ctx.moveTo(mx, my);
+            maStarted = true;
+          } else {
+            ctx.lineTo(mx, my);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Crosshair vertical atravessando o subpainel alinhado ao mesmo candle
+        if (hasCrosshair && activeIndex >= 0 && activeIndex < visible.length) {
+          ctx.setLineDash([4, 4]);
+          strokeLine(x(activeIndex), layout.volumeTop, x(activeIndex), layout.volumeBottom, mutedColor);
+          ctx.setLineDash([]);
+        }
+
+        // Régua horizontal com snap no topo da barra (ativa no hover/toque, discreta no passivo)
+        const targetIndex = hasCrosshair ? activeIndex : visible.length - 1;
+        const targetCandle = targetIndex >= 0 && targetIndex < visible.length ? visible[targetIndex] : null;
+        let activeBadge: { y: number; text: string } | null = null;
+
+        if (hasValidQuoteBuySellVolume(targetCandle)) {
+          const targetQuote = targetCandle!.quoteVolume!;
+          const targetH = (targetQuote / maxQuoteVol) * volPlotHeight;
+          const volumeTopY = volPlotBottom - targetH;
+          if (Number.isFinite(volumeTopY)) {
+            ctx.save();
+            ctx.lineWidth = 1;
+            ctx.setLineDash([2, 3]);
+            if (hasCrosshair) {
+              const rulerColor = isLightTheme ? "rgba(15, 23, 42, 0.55)" : "rgba(226, 232, 240, 0.55)";
+              strokeLine(0, volumeTopY, plot, volumeTopY, rulerColor);
+              ctx.setLineDash([]);
+              // Marcador no topo da barra em foco
+              ctx.beginPath();
+              ctx.arc(x(targetIndex), volumeTopY, 2.5, 0, Math.PI * 2);
+              ctx.fillStyle = isLightTheme ? "#0f172a" : "#e2e8f0";
+              ctx.fill();
+              activeBadge = {
+                y: clamp(volumeTopY, layout.volumeTop + 9, layout.volumeBottom - 9),
+                text: formatCompactUsdVolumePtBr(targetQuote),
+              };
+            } else {
+              const passiveColor = isLightTheme ? "rgba(15, 23, 42, 0.18)" : "rgba(148, 163, 184, 0.22)";
+              strokeLine(0, volumeTopY, plot, volumeTopY, passiveColor);
+            }
+            ctx.restore();
+          }
+        }
+        ctx.restore();
+
+        // Badge compacto no eixo Y direito (apenas quando crosshair ativo)
+        if (activeBadge) {
+          ctx.save();
+          ctx.font = "700 10px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = isLightTheme ? "#334155" : "#26342f";
+          ctx.fillRect(plot + 1, activeBadge.y - 8.5, width - plot - 1, 17);
+          ctx.fillStyle = "#f1f5f9";
+          ctx.fillText(activeBadge.text, (plot + width) / 2, activeBadge.y, width - plot - 4);
+          ctx.restore();
+        }
+      }
+
+      // HUD compacto no topo esquerdo do subpainel (em USDT + razão MA20 para detecção de flush)
+      const activeVolCandle = visible[activeIndex];
+      if (hasValidQuoteBuySellVolume(activeVolCandle)) {
+        const buy = activeVolCandle.buyQuoteVolume!;
+        const sell = activeVolCandle.sellQuoteVolume!;
+        const total = activeVolCandle.quoteVolume!;
+        const buyPct = total > 0 ? Math.round((buy / total) * 100) : 0;
+        const delta = buy - sell;
+        const deltaSign = delta > 0 ? "+" : delta < 0 ? "-" : "";
+        const ma20Val = ma20Series[visibleStartIdx + activeIndex];
+        const ma20Ratio =
+          typeof ma20Val === "number" && Number.isFinite(ma20Val) && ma20Val > 0 ? total / ma20Val : null;
+
+        const segs: Array<{ text: string; color: string }> = [
+          { text: `Vol C: ${formatCompactUsdVolumePtBr(buy)} (${buyPct}%)`, color: buyHudColor },
+          { text: " · ", color: mutedColor },
+          { text: `V: ${formatCompactUsdVolumePtBr(sell)}`, color: sellHudColor },
+          { text: " · ", color: mutedColor },
+          {
+            text: `Δ: ${deltaSign}${formatCompactUsdVolumePtBr(Math.abs(delta))}`,
+            color: delta >= 0 ? buyHudColor : sellHudColor,
+          },
+        ];
+
+        if (ma20Ratio !== null && Number.isFinite(ma20Ratio)) {
+          const ratioText = ma20Ratio.toLocaleString("pt-BR", {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          });
+          segs.push({ text: " · ", color: mutedColor });
+          segs.push({
+            text: `${ratioText}x MA20`,
+            color: ma20Ratio >= 2.0 ? flushAlertColor : mutedColor,
+          });
+        }
+
+        ctx.save();
+        ctx.font = "600 10.5px system-ui, sans-serif";
+        ctx.textAlign = "start";
+        ctx.textBaseline = "middle";
+        let hudX = 8;
+        const hudY = layout.volumeTop + 10;
+        for (const seg of segs) {
+          if (hudX >= plot - 12) break;
+          ctx.fillStyle = seg.color;
+          ctx.fillText(seg.text, hudX, hudY);
+          const measured = typeof ctx.measureText === "function" ? ctx.measureText(seg.text)?.width : NaN;
+          hudX += Number.isFinite(measured) ? measured : seg.text.length * 6;
+        }
+        ctx.restore();
+      }
+    }
 
     // Readout OHLC
     const c = visible[activeIndex];
@@ -1226,7 +1535,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     canvas.setAttribute?.("data-pointer-focus", "");
     if (!currentRange || !view.visible.length || e.button !== 0) return;
     const p = position(e);
-    if (p.y < 0 || p.y >= bottom) return;
+    if (p.y < 0 || p.y >= layout.volumeBottom) return;
     const blocked = isDrawingInteractionBlocked(e);
 
     if (drawMode && !blocked && isInPlot(p)) {
@@ -1328,10 +1637,10 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
     canvas.setPointerCapture?.(e.pointerId);
     if (e.pointerType !== "touch") {
       canvas.focus?.({ preventScroll: true });
-      if (isInPlot(p)) hover = p;
+      if (isInAnyPlot(p)) hover = p;
     }
     beginGesture();
-    if (points.size === 1 && e.pointerType === "touch" && isInPlot(p)) {
+    if (points.size === 1 && e.pointerType === "touch" && isInAnyPlot(p)) {
       const pointerId = e.pointerId;
       const started = gesture;
       touchProbe = p;
@@ -1418,7 +1727,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
         const { center, distance } = pinchGeometry();
         view.zoom((gesture.count * gesture.distance) / distance, gesture.anchor, clamp(center / dataWidth, 0, 1));
       } else if (gesture.inspecting) {
-        touchProbe = withinPlot(p);
+        touchProbe = withinAnyPlot(p);
         if (e.pointerType === "touch") pulseAtCandleChange();
       } else if (gesture.p && gesture.range && gesture.start != null) {
         const dx = p.x - gesture.p.x;
@@ -1430,7 +1739,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
           drawOnFrame();
           return;
         }
-        if (touchProbe) touchProbe = withinPlot({ x: gesture.p.x, y: p.y });
+        if (touchProbe) touchProbe = withinAnyPlot({ x: gesture.p.x, y: p.y });
         if (!gesture.direction) {
           if (gesture.axis && vertical && Math.abs(dy) >= threshold) gesture.direction = "axis";
           else if (!gesture.axis && scale === "manual" && vertical && Math.abs(dy) >= threshold) gesture.direction = "vertical";
@@ -1628,6 +1937,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       if (destroyed) return;
       if (next.currency !== undefined) currency = next.currency;
       if (next.nonNegative !== undefined) nonNegative = next.nonNegative;
+      if (next.showVolume !== undefined) showVolume = next.showVolume;
       view.replace(sanitizeCandles(next.candles));
       if (reset) {
         lastStatsKey = undefined;

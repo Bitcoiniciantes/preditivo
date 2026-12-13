@@ -16,6 +16,16 @@ export type Candle = {
   volume: number;
   /** Volume-base executado por compradores a mercado (campo 10 do kline Binance). */
   takerBuyVolume?: number;
+  /** Volume de compras a mercado (taker buy base asset volume). */
+  buyVolume?: number;
+  /** Volume de vendas a mercado (volume total - buyVolume). */
+  sellVolume?: number;
+  /** Volume financeiro total em moeda de cotação (campo 7 do kline Binance, USDT). */
+  quoteVolume?: number;
+  /** Volume financeiro de compras a mercado em USDT (campo 10 do kline Binance). */
+  buyQuoteVolume?: number;
+  /** Volume financeiro de vendas a mercado em USDT (quoteVolume - buyQuoteVolume). */
+  sellQuoteVolume?: number;
 };
 
 export type MarketData = {
