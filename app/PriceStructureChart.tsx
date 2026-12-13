@@ -186,12 +186,21 @@ export default function PriceStructureChart({
     }
   }, [asset, support, resistance, period, updateLevels]);
 
-  // Hidratação segura de tema e detecção de dispositivo touch (somente client)
+  // Hidratação segura de tema, showFsVolume e detecção de dispositivo touch (somente client)
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(CHART_THEME_KEY);
       if (saved === "light" || saved === "dark") {
         setTheme(saved);
+      }
+    } catch {
+      // localStorage indisponível
+    }
+
+    try {
+      const savedVolume = window.localStorage.getItem("chartV2:showFsVolume");
+      if (savedVolume === "false") {
+        setShowFsVolume(false);
       }
     } catch {
       // localStorage indisponível
@@ -857,7 +866,15 @@ export default function PriceStructureChart({
                     role="menuitem"
                     className={`chartV2MoreItem ${showFsVolume ? "active" : ""}`}
                     onClick={() => {
-                      setShowFsVolume((v) => !v);
+                      setShowFsVolume((v) => {
+                        const next = !v;
+                        try {
+                          window.localStorage.setItem("chartV2:showFsVolume", String(next));
+                        } catch {
+                          // ignorar
+                        }
+                        return next;
+                      });
                       setMoreMenuOpen(false);
                     }}
                   >

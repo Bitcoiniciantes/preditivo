@@ -1200,17 +1200,17 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       const ma20Series = computeQuoteVolumeSma(view.candles, 20);
       const visibleStartIdx = Math.max(0, Math.round(view.start));
 
+      // Escala segura: maxQuoteVol das **barras visíveis** com ~8% de respiro no topo.
+      // A linha MA 20 (que pode vir de candles antigos) não deve comprimir as barras atuais.
       let maxQuoteVol = 0;
       for (let i = 0; i < visible.length; i += 1) {
         const candle = visible[i];
         if (hasValidQuoteBuySellVolume(candle) && candle.quoteVolume! > maxQuoteVol) {
           maxQuoteVol = candle.quoteVolume!;
         }
-        const maVal = ma20Series[visibleStartIdx + i];
-        if (typeof maVal === "number" && Number.isFinite(maVal) && maVal > maxQuoteVol) {
-          maxQuoteVol = maVal;
-        }
       }
+      // Respiro de ~8% no topo
+      maxQuoteVol = maxQuoteVol * 1.08;
 
       const volPlotTop = layout.volumeTop + 18;
       const volPlotBottom = layout.volumeBottom - 2;
@@ -1276,7 +1276,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
           ctx.fillRect(bx, volPlotBottom - totalH, barWidth, totalH);
         });
 
-        // Linha MA 20 sobre as barras (referência de flush financeiro)
+        // Linha MA 20 sobre as barras (referência de flush financeiro) com clamp vertical seguro
         ctx.save();
         ctx.beginPath();
         ctx.strokeStyle = ma20LineColor;
@@ -1290,7 +1290,9 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
             continue;
           }
           const mx = x(i);
-          const my = volPlotBottom - (maVal / maxQuoteVol) * volPlotHeight;
+          // Clamp vertical para garantir que a MA20 nunca invada o painel de preço
+          const rawMy = volPlotBottom - (maVal / maxQuoteVol) * volPlotHeight;
+          const my = clamp(rawMy, layout.volumeTop, layout.volumeBottom);
           if (!maStarted) {
             ctx.moveTo(mx, my);
             maStarted = true;
@@ -1370,14 +1372,21 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
         const ma20Ratio =
           typeof ma20Val === "number" && Number.isFinite(ma20Val) && ma20Val > 0 ? total / ma20Val : null;
 
-        const segs: Array<{ text: string; color: string }> = [
-          { text: `Vol C: ${formatCompactUsdVolumePtBr(buy)} (${buyPct}%)`, color: buyHudColor },
-          { text: " · ", color: mutedColor },
-          { text: `V: ${formatCompactUsdVolumePtBr(sell)}`, color: sellHudColor },
-          { text: " · ", color: mutedColor },
+        // Candle em foco é o último aberto (parcial)? Se sem hover, default = último; com hover, compara índice.
+        const isPartialCandle = activeIndex === visible.length - 1;
+
+        // Calcula largura disponível para o HUD (com margem segura)
+        const maxWidth = plot - 16;
+
+        const segs: Array<{ text: string; color: string; priority: number }> = [
+          { text: `Vol C: ${formatCompactUsdVolumePtBr(buy)} (${buyPct}%)`, color: buyHudColor, priority: 1 },
+          { text: " · ", color: mutedColor, priority: 1 },
+          { text: `V: ${formatCompactUsdVolumePtBr(sell)}`, color: sellHudColor, priority: 1 },
+          { text: " · ", color: mutedColor, priority: 1 },
           {
             text: `Δ: ${deltaSign}${formatCompactUsdVolumePtBr(Math.abs(delta))}`,
             color: delta >= 0 ? buyHudColor : sellHudColor,
+            priority: 1,
           },
         ];
 
@@ -1386,10 +1395,11 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
             minimumFractionDigits: 1,
             maximumFractionDigits: 1,
           });
-          segs.push({ text: " · ", color: mutedColor });
+          segs.push({ text: " · ", color: mutedColor, priority: 2 });
           segs.push({
-            text: `${ratioText}x MA20`,
+            text: `${ratioText}x MA20${isPartialCandle ? " (parcial)" : ""}`,
             color: ma20Ratio >= 2.0 ? flushAlertColor : mutedColor,
+            priority: 2,
           });
         }
 
@@ -1397,14 +1407,59 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
         ctx.font = "600 10.5px system-ui, sans-serif";
         ctx.textAlign = "start";
         ctx.textBaseline = "middle";
+
+        // Estima a largura total do HUD completo
+        const measureText = (text: string) => {
+          const measured = typeof ctx.measureText === "function" ? ctx.measureText(text)?.width : NaN;
+          return Number.isFinite(measured) ? measured : text.length * 6;
+        };
+
+        let totalWidth = 0;
+        for (const seg of segs) {
+          totalWidth += measureText(seg.text);
+        }
+
+        // Se exceder maxWidth e houver trecho MA20, usar versão compacta
+        let finalSegs = segs;
+        if (totalWidth > maxWidth && ma20Ratio !== null) {
+          const ratioText = ma20Ratio.toLocaleString("pt-BR", {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+          });
+          // Versão compacta: "C: ... · V: ... · Δ: ... · 2.1x MA20 (parcial)"
+          const compactSegs: Array<{ text: string; color: string; priority: number }> = [
+            { text: `C: ${formatCompactUsdVolumePtBr(buy)}`, color: buyHudColor, priority: 1 },
+            { text: " · ", color: mutedColor, priority: 1 },
+            { text: `V: ${formatCompactUsdVolumePtBr(sell)}`, color: sellHudColor, priority: 1 },
+            { text: " · ", color: mutedColor, priority: 1 },
+            {
+              text: `Δ: ${deltaSign}${formatCompactUsdVolumePtBr(Math.abs(delta))}`,
+              color: delta >= 0 ? buyHudColor : sellHudColor,
+              priority: 1,
+            },
+            { text: " · ", color: mutedColor, priority: 2 },
+            {
+              text: `${ratioText}x MA20${isPartialCandle ? " (parcial)" : ""}`,
+              color: ma20Ratio >= 2.0 ? flushAlertColor : mutedColor,
+              priority: 2,
+            },
+          ];
+          finalSegs = compactSegs;
+        }
+
         let hudX = 8;
         const hudY = layout.volumeTop + 10;
-        for (const seg of segs) {
-          if (hudX >= plot - 12) break;
+        for (const seg of finalSegs) {
+          if (hudX >= maxWidth) break;
           ctx.fillStyle = seg.color;
+          const segWidth = measureText(seg.text);
+          // Garante que o trecho MA20 nunca seja descartado
+          if (seg.priority === 2 && hudX + segWidth > maxWidth) {
+            // Trunca trechos anteriores se necessário para garantir espaço para MA20
+            hudX = Math.max(8, maxWidth - segWidth - 2);
+          }
           ctx.fillText(seg.text, hudX, hudY);
-          const measured = typeof ctx.measureText === "function" ? ctx.measureText(seg.text)?.width : NaN;
-          hudX += Number.isFinite(measured) ? measured : seg.text.length * 6;
+          hudX += segWidth;
         }
         ctx.restore();
       }

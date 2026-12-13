@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { computeChartLayout, mountChartEngine } from "../lib/chart-engine.ts";
 import {
-  applyAggTradeToCandles,
   applyKlineToCandles,
   computeQuoteVolumeSma,
   formatCompactUsdVolumePtBr,
@@ -39,18 +38,30 @@ function makeCryptoCandles(count = 10, withFlow = true) {
   });
 }
 
-test("elegibilidade: somente cripto online com buyVolume/sellVolume reais é elegível", () => {
+test("elegibilidade: somente cripto online com cobertura >= 90% de buyVolume/sellVolume é elegível", () => {
   const withFlow = makeCryptoCandles(10, true);
   const withoutFlow = makeCryptoCandles(10, false);
-
+  // 10 candles com fluxo = 100% cobertura
   assert.equal(hasRealBuySellVolume(withFlow, "BTC", "CRIPTO"), true);
   assert.equal(hasRealBuySellVolume(withFlow, "ETH"), true);
+  
+  // 10 candles sem fluxo = 0% cobertura
   assert.equal(hasRealBuySellVolume(withoutFlow, "BTC", "CRIPTO"), false);
+  
+  // Mercados não-cripto rejeitados
   assert.equal(hasRealBuySellVolume(withFlow, "MSTR", "STOCKS"), false);
   assert.equal(hasRealBuySellVolume(withFlow, "PRATA", "STOCKS"), false);
   assert.equal(hasRealBuySellVolume(withFlow, "NVDA", "STOCKS"), false);
   assert.equal(hasRealBuySellVolume(withFlow, "PETR4", "B3"), false);
   assert.equal(hasRealBuySellVolume([], "BTC", "CRIPTO"), false);
+
+  // Cobertura exata de 90% (9 de 10 candles) deve passar
+  const partial = [...makeCryptoCandles(9, true), ...makeCryptoCandles(1, false)];
+  assert.equal(hasRealBuySellVolume(partial, "BTC", "CRIPTO"), true);
+
+  // Cobertura abaixo de 90% (8 de 10 candles = 80%) deve falhar
+  const insufficient = [...makeCryptoCandles(8, true), ...makeCryptoCandles(2, false)];
+  assert.equal(hasRealBuySellVolume(insufficient, "BTC", "CRIPTO"), false);
 });
 
 test("tempo real @kline lê k.V, k.q e k.Q preservando dados em ticks parciais", () => {
@@ -88,32 +99,6 @@ test("tempo real @kline lê k.V, k.q e k.Q preservando dados em ticks parciais",
   assert.equal(partial[4].sellQuoteVolume, 108000);
 });
 
-test("tempo real @aggTrade acumula notional (price * qty) em quoteVolume sem quebrar candle.volume", () => {
-  const candles = makeCryptoCandles(3, true);
-  const initialBuy = candles[2].buyVolume;
-  const initialSell = candles[2].sellVolume;
-  const initialVol = candles[2].volume;
-  const initialQuote = candles[2].quoteVolume;
-  const initialBuyQuote = candles[2].buyQuoteVolume;
-  const initialSellQuote = candles[2].sellQuoteVolume;
-
-  const afterBuy = applyAggTradeToCandles(candles, { p: "105", q: "50", m: false });
-  assert.equal(afterBuy[2].buyVolume, initialBuy + 50);
-  assert.equal(afterBuy[2].sellVolume, initialSell);
-  assert.equal(afterBuy[2].volume, initialVol + 50);
-  assert.equal(afterBuy[2].quoteVolume, initialQuote + 5250);
-  assert.equal(afterBuy[2].buyQuoteVolume, initialBuyQuote + 5250);
-  assert.equal(afterBuy[2].sellQuoteVolume, initialSellQuote);
-
-  const afterSell = applyAggTradeToCandles(afterBuy, { p: "104", q: "30", m: true });
-  assert.equal(afterSell[2].buyVolume, initialBuy + 50);
-  assert.equal(afterSell[2].sellVolume, initialSell + 30);
-  assert.equal(afterSell[2].volume, initialVol + 80);
-  assert.equal(afterSell[2].quoteVolume, initialQuote + 5250 + 3120);
-  assert.equal(afterSell[2].buyQuoteVolume, initialBuyQuote + 5250);
-  assert.equal(afterSell[2].sellQuoteVolume, initialSellQuote + 3120);
-});
-
 test("formatação compacta pt-BR de volume e dólar ($)", () => {
   assert.equal(formatCompactVolumePtBr(850), "850");
   assert.equal(formatCompactVolumePtBr(12_500), "12,5k");
@@ -126,17 +111,29 @@ test("formatação compacta pt-BR de volume e dólar ($)", () => {
   assert.equal(formatCompactUsdVolumePtBr(-1_500_000_000_000), "-$1,5T");
 });
 
-test("computeQuoteVolumeSma calcula média acumulada no início e SMA(20) completa sem NaN", () => {
+test("computeQuoteVolumeSma exclui candle atual e retorna null quando não há 20 candles anteriores", () => {
   const candles = Array.from({ length: 25 }, (_, i) => ({
     quoteVolume: (i + 1) * 1_000,
   }));
   const sma = computeQuoteVolumeSma(candles, 20);
+  
   assert.equal(sma.length, 25);
-  assert.equal(sma[0], null);
-  assert.equal(sma[1], 1_500); // média de 1000 e 2000
-  assert.equal(sma[19], 10_500); // média de 1000..20000
-  assert.equal(sma[24], 15_500); // média de 6000..25000
-  assert.ok(sma.slice(1).every((v) => typeof v === "number" && Number.isFinite(v)));
+  
+  // Candles 0..19 não têm 20 candles anteriores -> null
+  for (let i = 0; i < 20; i += 1) {
+    assert.equal(sma[i], null, `sma[${i}] deve ser null (< 20 candles anteriores)`);
+  }
+  
+  // Candle 20: média dos candles 0..19 (1000..20000)
+  const expected20 = ((1 + 20) * 20 / 2) * 1_000 / 20;
+  assert.equal(sma[20], expected20);
+  
+  // Candle 24: média dos candles 4..23 (5000..24000)
+  const expected24 = ((5 + 24) * 20 / 2) * 1_000 / 20;
+  assert.equal(sma[24], expected24);
+  
+  // Todos os candles >= 20 devem ter valores finitos
+  assert.ok(sma.slice(20).every((v) => typeof v === "number" && Number.isFinite(v)));
 });
 
 test("computeChartLayout isola painel de preço e colapsa volume quando inativo", () => {

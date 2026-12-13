@@ -21,23 +21,38 @@ export function hasValidBuySellVolume(candle: Partial<Candle> | null | undefined
 /** Verifica se o candle possui volume financeiro real de compras e vendas em USDT. */
 export function hasValidQuoteBuySellVolume(candle: Partial<Candle> | null | undefined): boolean {
   if (!candle) return false;
-  return (
-    typeof candle.quoteVolume === "number" &&
-    Number.isFinite(candle.quoteVolume) &&
-    candle.quoteVolume > 0 &&
-    typeof candle.buyQuoteVolume === "number" &&
-    Number.isFinite(candle.buyQuoteVolume) &&
-    candle.buyQuoteVolume >= 0 &&
-    typeof candle.sellQuoteVolume === "number" &&
-    Number.isFinite(candle.sellQuoteVolume) &&
-    candle.sellQuoteVolume >= 0
-  );
+  const qv = candle.quoteVolume;
+  const bqv = candle.buyQuoteVolume;
+  const sqv = candle.sellQuoteVolume;
+  
+  if (
+    typeof qv !== "number" ||
+    !Number.isFinite(qv) ||
+    qv <= 0 ||
+    typeof bqv !== "number" ||
+    !Number.isFinite(bqv) ||
+    bqv < 0 ||
+    typeof sqv !== "number" ||
+    !Number.isFinite(sqv) ||
+    sqv < 0
+  ) {
+    return false;
+  }
+
+  // buyQuoteVolume não pode exceder quoteVolume total
+  if (bqv > qv) return false;
+
+  // Consistência: buy + sell ≈ quote (tolerância de 1% + epsilon numérico)
+  const sum = bqv + sqv;
+  const diff = Math.abs(sum - qv);
+  const tolerance = qv * 0.01 + 1e-6;
+  return diff <= tolerance;
 }
 
 /**
  * Decide elegibilidade do subpainel de Volume C/V:
- * exige ativo cripto online (não estático/ação/ETF/commodity/B3) e presença
- * efetiva de `quoteVolume`, `buyQuoteVolume` e `sellQuoteVolume` numéricos válidos.
+ * exige ativo cripto online (não estático/ação/ETF/commodity/B3) e cobertura
+ * mínima de >= 90% dos candles com fluxo financeiro válido.
  */
 export function hasRealBuySellVolume(
   candles: readonly Partial<Candle>[],
@@ -49,7 +64,10 @@ export function hasRealBuySellVolume(
   if (staticAssets[cleanAsset] || isB3Asset(cleanAsset)) return false;
   if (market && market !== "CRIPTO") return false;
   if (!market && inferAssetMarket(cleanAsset) !== "CRIPTO") return false;
-  return candles.some((candle) => hasValidQuoteBuySellVolume(candle));
+  
+  const validCount = candles.filter((candle) => hasValidQuoteBuySellVolume(candle)).length;
+  const coverage = validCount / candles.length;
+  return coverage >= 0.9;
 }
 
 /** Atualiza ou anexa o último candle com dados reais de stream `@kline` da Binance. */
@@ -152,64 +170,6 @@ export function applyKlineToCandles(candles: readonly Candle[], payload: unknown
   return next;
 }
 
-/** Acumula volume agressor real de `@aggTrade` (`m === false` compra, `m === true` venda) no candle aberto. */
-export function applyAggTradeToCandles(candles: readonly Candle[], payload: unknown): Candle[] {
-  if (!candles.length) return [];
-  let body = payload;
-  if (typeof payload === "string") {
-    try {
-      body = JSON.parse(payload);
-    } catch {
-      return [...candles];
-    }
-  }
-  if (!body || typeof body !== "object") return [...candles];
-  const root = body as { p?: unknown; q?: unknown; m?: unknown; data?: { p?: unknown; q?: unknown; m?: unknown } };
-  const trade = (root.data && typeof root.data === "object" ? root.data : root) as {
-    p?: unknown;
-    q?: unknown;
-    m?: unknown;
-  };
-
-  const price = Number(trade.p);
-  const qty = Number(trade.q);
-  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(qty) || qty <= 0 || typeof trade.m !== "boolean") {
-    return [...candles];
-  }
-
-  const next = [...candles];
-  const last = next[next.length - 1];
-  const prevBuy = typeof last.buyVolume === "number" && Number.isFinite(last.buyVolume) ? last.buyVolume : 0;
-  const prevSell = typeof last.sellVolume === "number" && Number.isFinite(last.sellVolume) ? last.sellVolume : 0;
-  const buyVolume = trade.m === false ? prevBuy + qty : prevBuy;
-  const sellVolume = trade.m === true ? prevSell + qty : prevSell;
-
-  const notional = price * qty;
-  const prevQuote = typeof last.quoteVolume === "number" && Number.isFinite(last.quoteVolume) ? last.quoteVolume : 0;
-  const prevBuyQuote =
-    typeof last.buyQuoteVolume === "number" && Number.isFinite(last.buyQuoteVolume) ? last.buyQuoteVolume : 0;
-  const prevSellQuote =
-    typeof last.sellQuoteVolume === "number" && Number.isFinite(last.sellQuoteVolume) ? last.sellQuoteVolume : 0;
-  const quoteVolume = prevQuote + notional;
-  const buyQuoteVolume = trade.m === false ? prevBuyQuote + notional : prevBuyQuote;
-  const sellQuoteVolume = trade.m === true ? prevSellQuote + notional : prevSellQuote;
-
-  next[next.length - 1] = {
-    ...last,
-    close: price,
-    high: Math.max(last.high, price),
-    low: Math.min(last.low, price),
-    volume: (Number.isFinite(last.volume) ? last.volume : 0) + qty,
-    takerBuyVolume: buyVolume,
-    buyVolume,
-    sellVolume,
-    quoteVolume,
-    buyQuoteVolume,
-    sellQuoteVolume,
-  };
-  return next;
-}
-
 /** Atualiza o preço do último candle sem apagar `buyVolume`/`sellVolume` acumulados. */
 export function mergeLivePriceIntoCandles(candles: readonly Candle[], livePrice: number): Candle[] {
   if (!candles.length || !Number.isFinite(livePrice) || livePrice <= 0) return [...candles];
@@ -255,7 +215,8 @@ export function formatCompactUsdVolumePtBr(value: number): string {
 
 /**
  * Calcula a Média Móvel Simples (SMA) de `quoteVolume` sobre a série completa.
- * No início da série (< `period` candles), usa a média acumulada disponível a partir do 2º candle.
+ * Para cada candle `i`, calcula a média dos **20 candles válidos anteriores** (i-20 .. i-1),
+ * excluindo o próprio candle `i`. Retorna `null` quando não há 20 candles válidos anteriores.
  */
 export function computeQuoteVolumeSma(
   candles: readonly Pick<Candle, "quoteVolume">[],
@@ -263,21 +224,30 @@ export function computeQuoteVolumeSma(
 ): Array<number | null> {
   const n = candles.length;
   const out: Array<number | null> = new Array(n).fill(null);
-  if (n < 2 || period < 1) return out;
+  if (n < 1 || period < 1) return out;
 
-  for (let i = 1; i < n; i += 1) {
-    const start = Math.max(0, i - period + 1);
+  for (let i = 0; i < n; i += 1) {
+    if (i < period) {
+      // Não há 20 candles anteriores válidos
+      out[i] = null;
+      continue;
+    }
+    // Soma os `period` candles anteriores (i - period .. i - 1), excluindo o candle atual `i`
+    const start = i - period;
     let sum = 0;
     let count = 0;
-    for (let j = start; j <= i; j += 1) {
+    for (let j = start; j < i; j += 1) {
       const qv = candles[j].quoteVolume;
       if (typeof qv === "number" && Number.isFinite(qv) && qv > 0) {
         sum += qv;
         count += 1;
       }
     }
-    if (count >= 2) {
+    // Exige exatamente `period` candles válidos
+    if (count === period) {
       out[i] = sum / count;
+    } else {
+      out[i] = null;
     }
   }
   return out;
