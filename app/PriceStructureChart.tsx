@@ -1086,7 +1086,7 @@ export default function PriceStructureChart({
         )}
       </div>
 
-      <div className="chartV2Footer">
+      <div className="chartV2Footer" role="region" aria-label="Controles do gráfico">
         {periods.length > 0 && onChangePeriod && (
           <div className="chartV2FooterPeriods" role="group" aria-label="Timeframe">
             {periods.map((p) => (

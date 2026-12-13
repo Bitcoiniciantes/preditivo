@@ -313,6 +313,34 @@ test("mountChartEngine: unidade em milissegundos, preservação no tick ao vivo 
   assert.match(formatChartPrice(95123.45, "USDT"), /95\.123,45/);
 });
 
+test("mountChartEngine: update(..., true) reseta lastStatsKey e reemite onWindowStats com chave idêntica", () => {
+  const { panel } = createFakeCanvasPanel();
+  const candles = makeCandlesMs(60);
+  const emissions = [];
+
+  const engine = mountChartEngine(panel, {
+    kind: "crypto",
+    candles,
+    currency: "USDT",
+    onWindowStats(stats, currency) {
+      emissions.push({ stats, currency });
+    },
+  });
+
+  assert.equal(emissions.length, 1);
+
+  // Tick ao vivo com exatamente os mesmos dados não reemite (dedupe ativo)
+  engine.update({ candles: [...candles], currency: "USDT" }, false);
+  assert.equal(emissions.length, 1);
+
+  // Troca de série/ativo (reset = true) limpa lastStatsKey e reemite mesmo com chave idêntica
+  engine.update({ candles: [...candles], currency: "USDT" }, true);
+  assert.equal(emissions.length, 2);
+  assert.deepEqual(emissions[1], emissions[0]);
+
+  engine.destroy();
+});
+
 test("chaves canônicas preditivo:markers:<ATIVO> para ativos do Preditivo e fail-closed fora da regex", async () => {
   const expected = [
     ["BTC", "preditivo:markers:BTC"],

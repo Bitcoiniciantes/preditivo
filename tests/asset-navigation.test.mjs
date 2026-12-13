@@ -50,7 +50,7 @@ test("integração: rodapé tem ‹/› via stepAsset e barra superior segue int
   assert.match(comp, /chartV2FsAssetList[\s\S]*?stepAsset\(-1\)/, "‹ superior preservado");
   assert.match(comp, /stepAsset\(1\)[\s\S]*?chartV2FsAssetList|chartV2FsAssets[\s\S]*?stepAsset\(1\)/, "› superior preservado");
   // Posição: nav DEPOIS do indicador dentro do rodapé.
-  const footerBlock = comp.slice(comp.indexOf('<div className="chartV2Footer">'));
+  const footerBlock = comp.slice(comp.indexOf('<div className="chartV2Footer"'));
   assert.ok(
     footerBlock.indexOf("chartV2VisibleExtremes") < footerBlock.indexOf("chartV2FooterNav"),
     "nav de ativos fica à direita do indicador Topo-Fundo/Fundo-Topo",

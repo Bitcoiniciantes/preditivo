@@ -1630,6 +1630,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
       if (next.nonNegative !== undefined) nonNegative = next.nonNegative;
       view.replace(sanitizeCandles(next.candles));
       if (reset) {
+        lastStatsKey = undefined;
         clearInspect();
         hover = null;
         selected = null;
