@@ -1,0 +1,33 @@
+name: Alertas pessoais Telegram (preço-alvo)
+
+# NÃO tem schedule de propósito: o cron do GitHub é best-effort (na prática rodava ~2x/dia).
+# Quem dispara a cada 5 min é o Cron Trigger do Cloudflare Worker em
+# services/personal-alert-dispatch/, via POST workflow_dispatch.
+# Ver ALERTA_PESSOAL_TELEGRAM.md para o passo a passo de configuração.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-personal-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Checar alertas pessoais de preço
+        run: node scripts/check-personal-price-alerts.mjs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_DATABASE_URL: https://mural-bitcoiniciantes-default-rtdb.firebaseio.com

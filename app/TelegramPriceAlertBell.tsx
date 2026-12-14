@@ -6,6 +6,7 @@ import {
   PERSONAL_PRICE_ALERTS_URL,
   alertCurrencyLabel,
   createPersonalAlertId,
+  findDuplicateActiveAlert,
   formatAlertPrice,
   normalizeAlertTicker,
   parseAlertPrice,
@@ -142,6 +143,7 @@ export function TelegramPriceAlertBell() {
   }, [open]);
 
   const activeMarketMeta = MARKETS.find((item) => item.id === market) ?? MARKETS[0];
+  const parsedTargetPreview = parseAlertPrice(targetInput);
   const activeAlerts = alerts.filter((item) => item.active === true);
   const activeCount = activeAlerts.length;
 
@@ -165,6 +167,19 @@ export function TelegramPriceAlertBell() {
     try {
       const currentPrice = await fetchCurrentPriceBrowser(market, normalizedTicker);
       const direction = resolveAlertDirection(parsedTarget, currentPrice);
+      const duplicate = findDuplicateActiveAlert(alerts, {
+        market,
+        ticker: normalizedTicker,
+        targetPrice: parsedTarget,
+        direction,
+      });
+      if (duplicate) {
+        setFeedback({
+          kind: "error",
+          text: `Já existe um alerta ativo idêntico (${normalizedTicker} ${direction === "ABOVE" ? "≥" : "≤"} ${formatAlertPrice(market, parsedTarget)}).`,
+        });
+        return;
+      }
       const id = createPersonalAlertId();
       const payload: PersonalPriceAlert = {
         market,
@@ -339,6 +354,11 @@ export function TelegramPriceAlertBell() {
                     autoComplete="off"
                     disabled={busy}
                   />
+                  {parsedTargetPreview !== null && (
+                    <small className="tgBellParsedHint">
+                      Interpretado: {formatAlertPrice(market, parsedTargetPreview)}
+                    </small>
+                  )}
                 </label>
 
                 <div className="tgBellActions">

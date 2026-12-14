@@ -14,6 +14,12 @@ export type PersonalPriceAlert = {
   createdAt: number;
   triggeredAt?: number | null;
   triggeredPrice?: number | null;
+  /** Estado da entrega do disparo: "sending" (reivindicado, envio em curso) ou "sent" (Telegram confirmou). */
+  deliveryState?: "sending" | "sent" | null;
+  /** Última checagem concluída; janela de toque começa aqui (ou na criação, o que for maior). */
+  lastCheckedAt?: number | null;
+  /** Quantidade de reivindicações de envio (claim) já feitas; limita reenvios de "sending" abandonado. */
+  deliveryAttempts?: number | null;
 };
 
 export type PersonalPriceAlertItem = PersonalPriceAlert & {
@@ -67,6 +73,24 @@ export function resolveProviderSymbol(market: PersonalAlertMarket, ticker: strin
   return normalized;
 }
 
+function normalizeSingleSeparator(cleaned: string, separator: "," | "."): string {
+  const parts = cleaned.split(separator);
+  if (parts.length < 2) return cleaned;
+  if (parts.length > 2) {
+    // Vários separadores: todos como milhar, exceto o último se não tiver 3 dígitos (decimal).
+    const last = parts[parts.length - 1];
+    if (last.length === 3) return parts.join("");
+    return `${parts.slice(0, -1).join("")}.${last}`;
+  }
+  const [integerPart, fractionPart] = parts;
+  // Um único separador seguido de exatamente 3 dígitos é milhar ("48.000" -> 48000),
+  // exceto quando a parte inteira é "0" ("0.125" é decimal de verdade).
+  // A UI mostra o valor interpretado antes de armar para desfazer ambiguidades restantes ("10.125").
+  const isThousands =
+    fractionPart.length === 3 && integerPart.length >= 1 && integerPart !== "0" && integerPart !== "-0";
+  return isThousands ? `${integerPart}${fractionPart}` : `${integerPart}.${fractionPart}`;
+}
+
 export function parseAlertPrice(raw: string): number | null {
   const cleaned = String(raw || "")
     .trim()
@@ -82,12 +106,34 @@ export function parseAlertPrice(raw: string): number | null {
         ? cleaned.replace(/\./g, "").replace(",", ".")
         : cleaned.replace(/,/g, "");
   } else if (lastComma !== -1) {
-    normalized = cleaned.replace(",", ".");
+    normalized = normalizeSingleSeparator(cleaned, ",");
+  } else if (lastDot !== -1) {
+    normalized = normalizeSingleSeparator(cleaned, ".");
   }
 
   const parsed = Number(normalized);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return parsed;
+}
+
+/** Alerta ativo idêntico (mesmo mercado, ticker normalizado, alvo e direção), se existir. */
+export function findDuplicateActiveAlert(
+  alerts: PersonalPriceAlertItem[],
+  candidate: Pick<PersonalPriceAlert, "market" | "ticker" | "targetPrice" | "direction">,
+): PersonalPriceAlertItem | null {
+  const symbol = resolveProviderSymbol(candidate.market, candidate.ticker);
+  if (!symbol) return null;
+  return (
+    alerts.find(
+      (alert) =>
+        alert.active === true &&
+        alert.market === candidate.market &&
+        // Símbolo do provedor trata "BTC" e "BTCUSDT" (e "PETR4"/"PETR4.SA") como o mesmo ativo.
+        resolveProviderSymbol(alert.market, alert.ticker) === symbol &&
+        alert.direction === candidate.direction &&
+        alert.targetPrice === candidate.targetPrice,
+    ) ?? null
+  );
 }
 
 export function resolveAlertDirection(
@@ -130,6 +176,16 @@ export function parsePersonalPriceAlert(raw: unknown): PersonalPriceAlert | null
     createdAt: Number.isFinite(Number(candidate.createdAt)) ? Number(candidate.createdAt) : 0,
     triggeredAt: Number.isFinite(Number(candidate.triggeredAt)) ? Number(candidate.triggeredAt) : null,
     triggeredPrice: Number.isFinite(Number(candidate.triggeredPrice)) ? Number(candidate.triggeredPrice) : null,
+    deliveryState:
+      candidate.deliveryState === "sending" || candidate.deliveryState === "sent"
+        ? candidate.deliveryState
+        : null,
+    lastCheckedAt: Number.isFinite(Number(candidate.lastCheckedAt)) && Number(candidate.lastCheckedAt) > 0
+      ? Number(candidate.lastCheckedAt)
+      : null,
+    deliveryAttempts: Number.isFinite(Number(candidate.deliveryAttempts)) && Number(candidate.deliveryAttempts) > 0
+      ? Math.floor(Number(candidate.deliveryAttempts))
+      : null,
   };
 }
 

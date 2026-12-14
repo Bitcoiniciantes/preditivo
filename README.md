@@ -60,7 +60,7 @@ A correção deve ser enviada para a branch `main`; o GitHub Pages publica autom
 
 1. Confira os resultados em `Actions` no repositório `Bitcoiniciantes/preditivo`.
 2. Se a publicação falhar, leia o log do workflow `Deploy GitHub Pages`; a validação falha antes de alterar o site público.
-3. Se o Telegram parar, confira o workflow `Alertas Telegram` e se o segredo `TELEGRAM_BOT_TOKEN` continua presente nas configurações do repositório.
+3. Se o Telegram parar, confira os workflows `Alertas Telegram` e `Alertas pessoais Telegram (preço-alvo)` e se os segredos `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` continuam presentes nas configurações do repositório. O passo a passo dos alertas pessoais está em `ALERTA_PESSOAL_TELEGRAM.md`.
 4. Se as notícias pararem, teste `https://bitcoiniciantes-ia.bitcoiniciantes.workers.dev/api/asset-news?asset=BTC`. O código do Worker está em `estudebitcoin/cloudflare/bitcoiniciantes-ia`.
 5. Não publique chaves, tokens, arquivos `.env` ou credenciais no Git.
 

@@ -155,13 +155,8 @@ export async function readPersonalPriceAlerts(): Promise<PersonalPriceAlertItem[
   return parsePersonalPriceAlertsMap(body);
 }
 
-export async function markPersonalPriceAlertTriggered(
-  id: string,
-  payload: {
-    triggeredAt: number;
-    triggeredPrice: number;
-  },
-): Promise<void> {
+/** PATCH parcial em um alerta pessoal (campos extras são preservados; `null` remove o campo no RTDB). */
+export async function patchPersonalPriceAlert(id: string, fields: Record<string, unknown>): Promise<void> {
   const baseUrl = `${DATABASE_URL}/termometro/personal_price_alerts/${encodeURIComponent(id)}.json`;
   let targetUrl = baseUrl;
   if (SERVICE_ACCOUNT_JSON) {
@@ -175,16 +170,12 @@ export async function markPersonalPriceAlertTriggered(
     response = await fetch(targetUrl, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        active: false,
-        triggeredAt: payload.triggeredAt,
-        triggeredPrice: payload.triggeredPrice,
-      }),
+      body: JSON.stringify(fields),
       signal: AbortSignal.timeout(12_000),
     });
   } catch (error) {
     console.error(
-      `[Firebase] Erro de rede ao desarmar alerta pessoal ${id} (${baseUrl}):`,
+      `[Firebase] Erro de rede ao atualizar alerta pessoal ${id} (${baseUrl}):`,
       error instanceof Error ? error.message : error,
     );
     throw error;
@@ -193,8 +184,22 @@ export async function markPersonalPriceAlertTriggered(
   if (response.status !== 200) {
     const errorBody = await response.text().catch(() => "");
     console.error(
-      `[Firebase] HTTP ${response.status} ao desarmar alerta pessoal ${id} (${baseUrl}): ${errorBody.slice(0, 300)}`,
+      `[Firebase] HTTP ${response.status} ao atualizar alerta pessoal ${id} (${baseUrl}): ${errorBody.slice(0, 300)}`,
     );
     throw new Error(`Firebase recusou atualização do alerta pessoal ${id} (HTTP ${response.status})`);
   }
+}
+
+export async function markPersonalPriceAlertTriggered(
+  id: string,
+  payload: {
+    triggeredAt: number;
+    triggeredPrice: number;
+  },
+): Promise<void> {
+  await patchPersonalPriceAlert(id, {
+    active: false,
+    triggeredAt: payload.triggeredAt,
+    triggeredPrice: payload.triggeredPrice,
+  });
 }
