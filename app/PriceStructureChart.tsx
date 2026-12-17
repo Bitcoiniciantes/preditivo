@@ -125,6 +125,7 @@ export default function PriceStructureChart({
     theme,
   });
   const markerAssetRef = useRef(markerAsset);
+  const isFullscreenRef = useRef(false);
   const prevContextRef = useRef<{ assetKey: string; period: string } | null>(null);
   const bodyScrollLockRef = useRef<{ scrollY: number; active: boolean }>({ scrollY: 0, active: false });
 
@@ -340,6 +341,7 @@ export default function PriceStructureChart({
       limit: 300,
       compact: true,
       nonNegative: true,
+      allowTouchDrawing: () => isFullscreenRef.current,
       overlay: drawOverlay,
       onWindowStats: handleWindowStats,
       onReadoutChange: setReadout,
@@ -489,6 +491,7 @@ export default function PriceStructureChart({
   }, []);
 
   useEffect(() => {
+    isFullscreenRef.current = isFullscreen;
     if (isFullscreen) {
       if (!bodyScrollLockRef.current.active) {
         const scrollY = window.scrollY;
@@ -497,18 +500,25 @@ export default function PriceStructureChart({
         document.body.classList.add("chartFullscreenLock");
         document.body.style.top = `-${scrollY}px`;
       }
-    } else if (bodyScrollLockRef.current.active) {
-      const { scrollY } = bodyScrollLockRef.current;
-      bodyScrollLockRef.current = { scrollY: 0, active: false };
-      document.documentElement.classList.remove("chartFullscreenLock");
-      document.body.classList.remove("chartFullscreenLock");
-      document.body.style.top = "";
-      window.scrollTo({ top: scrollY, behavior: "auto" });
+    } else {
+      if (isTouchDevice) {
+        engineRef.current?.setDrawMode(null);
+      }
+      setAssetPopoverOpen(false);
+      setMoreMenuOpen(false);
+      if (bodyScrollLockRef.current.active) {
+        const { scrollY } = bodyScrollLockRef.current;
+        bodyScrollLockRef.current = { scrollY: 0, active: false };
+        document.documentElement.classList.remove("chartFullscreenLock");
+        document.body.classList.remove("chartFullscreenLock");
+        document.body.style.top = "";
+        window.scrollTo({ top: scrollY, behavior: "auto" });
+      }
     }
 
     const frame = window.requestAnimationFrame(() => engineRef.current?.draw());
     return () => window.cancelAnimationFrame(frame);
-  }, [isFullscreen]);
+  }, [isFullscreen, isTouchDevice]);
 
   useEffect(() => {
     return () => {
@@ -543,6 +553,7 @@ export default function PriceStructureChart({
   };
 
   const handleEnterFullscreen = async () => {
+    isFullscreenRef.current = true;
     setIsFullscreen(true);
     const el = containerRef.current as
       | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
@@ -572,6 +583,7 @@ export default function PriceStructureChart({
     } catch {
       // ignorar
     } finally {
+      isFullscreenRef.current = false;
       setIsFullscreen(false);
     }
   };
@@ -648,7 +660,6 @@ export default function PriceStructureChart({
   const fsSearchPlaceholder =
     searchMarket === "B3" ? "PETR4" : searchMarket === "STOCKS" ? "NVDA" : "BTC";
   const fsStatusMessage = searchFeedback || errorMessage;
-  const watermarkLabel = assetName ? `${asset} · ${assetName}` : asset;
   const hasCandles = candles.length >= 2;
   const visibleDirection = visibleStats.stats?.direction ?? "flat";
   const visibleLabel = visibleStats.stats?.label ?? "Topo-Fundo";
@@ -748,6 +759,29 @@ export default function PriceStructureChart({
             </div>
           )}
 
+          {isFullscreen && (
+            <div className="chartV2MobDrawGroup" role="group" aria-label="Ferramentas de desenho">
+              <button
+                type="button"
+                className={`chartV2Btn chartV2MobDrawBtn ${drawMode === "hline" ? "active" : ""}`}
+                aria-pressed={drawMode === "hline"}
+                onClick={() => handleToggleDrawMode("hline")}
+                title="Linha horizontal (1 toque)"
+              >
+                Linha H
+              </button>
+              <button
+                type="button"
+                className={`chartV2Btn chartV2MobDrawBtn ${drawMode === "ray" ? "active" : ""}`}
+                aria-pressed={drawMode === "ray"}
+                onClick={() => handleToggleDrawMode("ray")}
+                title="Raio / linha de tendência (2 toques)"
+              >
+                Raio
+              </button>
+            </div>
+          )}
+
           {(onSearchAsset || (assets.length > 0 && onSelectAsset)) && (
             <button
               type="button"
@@ -823,43 +857,51 @@ export default function PriceStructureChart({
             <button
               type="button"
               className={`chartV2Btn chartV2MoreBtn ${moreMenuOpen ? "active" : ""}`}
-              aria-label="Mais opções do gráfico"
+              aria-label={isFullscreen ? "Configurações do gráfico" : "Mais opções do gráfico"}
               aria-expanded={moreMenuOpen}
               aria-haspopup="menu"
+              title={isFullscreen ? "Configurações" : "Mais opções"}
               onClick={() => {
                 setAssetPopoverOpen(false);
                 setMoreMenuOpen((v) => !v);
               }}
             >
-              ⋮
+              {isFullscreen ? (
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+              ) : (
+                "⋮"
+              )}
             </button>
 
             {moreMenuOpen && (
-              <div className="chartV2MoreMenu" role="menu" aria-label="Opções do gráfico">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="chartV2MoreItem"
-                  onClick={() => {
-                    handleToggleTheme();
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span>Tema</span>
-                  <small>{theme === "dark" ? "☀ Claro" : "☾ Escuro"}</small>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`chartV2MoreItem ${scale === "manual" ? "active" : ""}`}
-                  onClick={() => {
-                    handleScaleChange(scale === "manual" ? "auto" : "manual");
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span>Manual</span>
-                  <small>{scale === "manual" ? "Ativo" : "Auto"}</small>
-                </button>
+              <div className="chartV2MoreMenu" role="menu" aria-label="Configurações do gráfico">
+                {isFullscreen && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`chartV2MoreItem ${isAlertEnabled ? "active" : ""}`}
+                    onClick={() => {
+                      toggleAlert(asset);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span>Alertas S/R</span>
+                    <small>{isAlertEnabled ? "🔔 Ativo" : "🔕 Inativo"}</small>
+                  </button>
+                )}
                 {isFullscreen && isEligibleCrypto && (
                   <button
                     type="button"
@@ -885,17 +927,82 @@ export default function PriceStructureChart({
                 <button
                   type="button"
                   role="menuitem"
-                  className={`chartV2MoreItem ${isFullscreen ? "danger" : ""}`}
+                  className="chartV2MoreItem"
                   onClick={() => {
+                    handleToggleTheme();
                     setMoreMenuOpen(false);
-                    handleToggleFullscreen();
                   }}
                 >
-                  <span>{isFullscreen ? "Sair" : "Tela cheia"}</span>
+                  <span>Tema</span>
+                  <small>{theme === "dark" ? "☀ Claro" : "☾ Escuro"}</small>
                 </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`chartV2MoreItem ${scale === "manual" ? "active" : ""}`}
+                  onClick={() => {
+                    handleScaleChange(scale === "manual" ? "auto" : "manual");
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  <span>Escala</span>
+                  <small>{scale === "manual" ? "Manual" : "Auto"}</small>
+                </button>
+                {isFullscreen && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="chartV2MoreItem danger"
+                    onClick={() => {
+                      handleDeleteDrawings();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span>Apagar</span>
+                    <small>{selectedDrawingId ? "Selecionado" : "Todos"}</small>
+                  </button>
+                )}
+                {!isFullscreen && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="chartV2MoreItem"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      handleToggleFullscreen();
+                    }}
+                  >
+                    <span>Tela cheia</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
+
+          {isFullscreen && (
+            <button
+              type="button"
+              className="chartV2Btn chartV2MobCloseBtn"
+              onClick={handleExitFullscreen}
+              aria-label="Fechar tela cheia"
+              title="Fechar tela cheia"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1110,6 +1217,7 @@ export default function PriceStructureChart({
                   <dd className="chartV2OhlcMin">{formatChartPrice(readout.low, currency)}</dd>
                 </div>
               </dl>
+              <span className="chartV2OhlcCurrency">· {currency}</span>
             </>
           ) : (
             <span className="chartV2OhlcTime">
@@ -1120,13 +1228,45 @@ export default function PriceStructureChart({
 
         {isFullscreen && (
           <div className="chartV2FsWatermark" aria-hidden="true">
-            {watermarkLabel}
+            <span className="chartV2FsWatermarkTicker">{asset}</span>
+            {assetName && (
+              <>
+                <span className="chartV2FsWatermarkSep"> · </span>
+                <span className="chartV2FsWatermarkName">{assetName}</span>
+              </>
+            )}
           </div>
         )}
         <canvas
           tabIndex={0}
           aria-label={`Gráfico de candles de ${asset} no período ${period}`}
         />
+        {isFullscreen && assets.length > 0 && onSelectAsset && (
+          <>
+            <button
+              type="button"
+              className="chartV2TimeAxisNavBtn prev"
+              onClick={() => stepAsset(-1)}
+              aria-label="Ativo anterior"
+              title="Ativo anterior"
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+                <polygon points="7.5,1 2,5 7.5,9" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="chartV2TimeAxisNavBtn next"
+              onClick={() => stepAsset(1)}
+              aria-label="Próximo ativo"
+              title="Próximo ativo"
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
+                <polygon points="2.5,1 8,5 2.5,9" />
+              </svg>
+            </button>
+          </>
+        )}
         {!hasCandles && (
           <div className="chartV2EmptyOverlay">
             <span>{loading ? "Carregando candles reais…" : "Histórico insuficiente para desenhar o gráfico"}</span>

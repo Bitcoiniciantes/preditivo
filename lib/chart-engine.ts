@@ -98,6 +98,7 @@ export type ChartEngineOptions = {
   nonNegative?: boolean;
   showVolume?: boolean;
   navigationEnabled?: () => boolean;
+  allowTouchDrawing?: () => boolean;
   overlay?: (context: ChartOverlayContext) => void;
   onWindowStats?: (stats: ChartWindowStats | null, currency: string) => void;
   onReadoutChange?: (readout: ChartReadout | null) => void;
@@ -670,6 +671,7 @@ export function mountChartEngine(panel: HTMLElement, options: ChartEngineOptions
   }
 
   function isDrawingInteractionBlocked(e?: { pointerType?: string }): boolean {
+    if (options.allowTouchDrawing?.()) return false;
     if (e?.pointerType === "touch") return true;
     if (mobilePointer?.matches) return true;
     if (typeof root.innerWidth === "number" && root.innerWidth <= 768) return true;
