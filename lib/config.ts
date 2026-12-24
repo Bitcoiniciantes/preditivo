@@ -19,6 +19,43 @@ export const staticAssets: Record<string, { file: string; currency: string }> = 
 
 export const marketSymbols: Record<string, string> = { PRATA: "SI=F", COBRE: "HG=F", URANIO: "URNM" };
 
+export const stockTickers = [
+  "QUBT",
+  "QBTS",
+  "NVDA",
+  "AMD",
+  "GOOGL",
+  "META",
+  "AAPL",
+  "SNDK",
+  "GLW",
+  "MSTR",
+  "CRCL",
+  "MP",
+  "RIO",
+  "BHP",
+  "SPCX",
+  "TSLA",
+] as const;
+
+const knownStockSet = new Set<string>(stockTickers);
+
+export const isStockAsset = (asset: string) => {
+  const upper = String(asset || "").trim().toUpperCase();
+  return Boolean(staticAssets[upper]) || knownStockSet.has(upper);
+};
+
+// Apenas ativos fora do catálogo estático, ações conhecidas e B3 são pares negociáveis na Binance.
+// MSTR, prata, cobre, urânio, ações (ex.: NVDA) e B3 vêm do Worker/Yahoo e nunca devem receber sufixo USDT.
+export const isCryptoAsset = (asset: string) => {
+  const upper = String(asset || "").trim().toUpperCase();
+  if (!upper) return false;
+  if (staticAssets[upper]) return false;
+  if (knownStockSet.has(upper)) return false;
+  if (upper === "^BVSP" || upper.endsWith(".SA")) return false;
+  return true;
+};
+
 const displayNames: Record<string, string> = {
   PRATA: "PRATA",
   COBRE: "COBRE",

@@ -1,3 +1,4 @@
+import { isStockAsset } from "./config.ts";
 import type { MarketData } from "./types.ts";
 
 export type ChartMarket = "CRIPTO" | "STOCKS" | "B3";
@@ -118,7 +119,7 @@ export function inferAssetMarket(
   hint?: ChartMarket | null,
 ): ChartMarket {
   if (isB3Asset(ticker)) return "B3";
-  if (STATIC_ASSET_CURRENCIES[ticker]) return "STOCKS";
+  if (STATIC_ASSET_CURRENCIES[ticker] || isStockAsset(ticker)) return "STOCKS";
   if (hint) return hint;
   if (marketData && marketData.asset === ticker) {
     if (marketData.source === "Binance Public Market Data") return "CRIPTO";
@@ -143,6 +144,7 @@ export function currencyForAsset(
 ): string {
   if (STATIC_ASSET_CURRENCIES[ticker]) return STATIC_ASSET_CURRENCIES[ticker];
   if (isB3Asset(ticker)) return "BRL";
+  if (isStockAsset(ticker)) return "USD";
   if (marketData && marketData.asset === ticker) {
     const [, pairCurrency] = marketData.pair.split("/");
     if (pairCurrency) return pairCurrency;

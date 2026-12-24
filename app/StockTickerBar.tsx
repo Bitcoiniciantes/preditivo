@@ -1,10 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-
-const TICKERS = [
-  "QUBT","QBTS","NVDA","AMD","GOOGL","META","AAPL","SNDK",
-  "GLW","MSTR","CRCL","MP","RIO","BHP","SPCX","TSLA"
-];
+import { stockTickers } from "../lib/config";
 
 const WORKER = "https://bitcoiniciantes-ia.bitcoiniciantes.workers.dev/api/quotes";
 const WINDOW = "24h";
@@ -15,7 +11,7 @@ export default function StockTickerBar({ onSelect }: { onSelect?: (asset: string
   const [quotes, setQuotes] = useState<Quote[]>([]);
 
   const fetchQuotes = () => {
-    fetch(`${WORKER}?assets=${encodeURIComponent(TICKERS.join(","))}&window=${WINDOW}`, { cache: "no-store" })
+    fetch(`${WORKER}?assets=${encodeURIComponent(stockTickers.join(","))}&window=${WINDOW}`, { cache: "no-store" })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (!data || !Array.isArray(data.quotes)) return;
