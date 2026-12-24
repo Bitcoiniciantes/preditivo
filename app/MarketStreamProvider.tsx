@@ -4,7 +4,7 @@
 import { createContext, useContext } from "react";
 import { useMarketStream, type MarketStreamData, type MarketStreamStatus } from "../lib/useMarketStream";
 
-const WS_URL = process.env.NEXT_PUBLIC_MARKET_WS_URL || "ws://localhost:3001";
+const WS_URL = process.env.NEXT_PUBLIC_MARKET_WS_URL?.trim() || "";
 
 type StreamValue = { data: MarketStreamData | null; status: MarketStreamStatus };
 

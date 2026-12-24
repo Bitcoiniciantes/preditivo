@@ -45,11 +45,26 @@ const HEARTBEAT_MS = 5_000;
 const BACKOFF_INITIAL = 1_000;
 const BACKOFF_MAX = 15_000;
 
-function resolveWsUrl(fallbackUrl: string): string {
-  if (typeof window !== "undefined" && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
-    return "ws://localhost:3001";
+const LOCAL_WS_URL = "ws://localhost:3001";
+
+function isLocalHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
+function isLocalWsUrl(url: string): boolean {
+  return /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(url);
+}
+
+export function resolveWsUrl(configuredUrl: string, hostname?: string): string | null {
+  const host = hostname ?? (typeof window !== "undefined" ? window.location.hostname : "");
+  const trimmed = configuredUrl.trim();
+  if (isLocalHost(host)) {
+    return trimmed || LOCAL_WS_URL;
   }
-  return fallbackUrl;
+  if (!trimmed || isLocalWsUrl(trimmed)) {
+    return null;
+  }
+  return trimmed;
 }
 
 export function useMarketStream(url: string, enabled: boolean): {
@@ -101,9 +116,14 @@ export function useMarketStream(url: string, enabled: boolean): {
       socket.current = null;
     }
 
+    const wsUrl = resolveWsUrl(url);
+    if (!wsUrl) {
+      setStatus("off");
+      return;
+    }
+
     setStatus(retries.current === 0 ? "connecting" : "reconnecting");
 
-    const wsUrl = resolveWsUrl(url);
     const ws = new WebSocket(wsUrl);
     socket.current = ws;
 
@@ -143,7 +163,8 @@ export function useMarketStream(url: string, enabled: boolean): {
   }, [connect, scheduleReconnect]);
 
   useEffect(() => {
-    if (!enabled) { setStatus("off"); return; }
+    const wsUrl = resolveWsUrl(url);
+    if (!enabled || !wsUrl) { setStatus("off"); return; }
 
     stopped.current = false;
     retries.current = 0;
